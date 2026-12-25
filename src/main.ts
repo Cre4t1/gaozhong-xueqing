@@ -330,7 +330,7 @@ function renderApp(): void {
   rootEl.innerHTML = `
     <div class="max-w-[460px] mx-auto min-h-screen flex flex-col relative">
       <!-- 顶部悬浮液态玻璃栏：学科切换 + 年级胶囊 + 设置 -->
-      <header class="sticky top-0 z-20 px-3 safe-top pb-2">
+      <header class="sticky top-0 z-20 px-3 safe-top pb-2 top-bar-scrim">
         <div class="liquid-bar rounded-[24px] px-3 py-2 flex items-center justify-between gap-2">
           <button id="btnSubjectSwitch" class="m3-btn flex items-center gap-2 min-w-0 text-left">
             <div class="w-9 h-9 rounded-[14px] flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-sm"
@@ -369,8 +369,8 @@ function renderApp(): void {
       <!-- 主内容区 -->
       <main id="mainContent" class="flex-1 px-3.5 pt-1 safe-main-pad space-y-3.5"></main>
 
-      <!-- Material 3 Expressive 悬浮液态玻璃胶囊底栏 -->
-      <div class="fixed left-0 right-0 safe-bottom-nav z-30 pointer-events-none flex justify-center px-3.5">
+      <!-- Material 3 Expressive 悬浮液态玻璃胶囊底栏（含底部渐隐遮罩消除穿透干扰） -->
+      <div class="fixed left-0 right-0 bottom-0 z-30 pointer-events-none flex justify-center px-3.5 pt-6 bottom-nav-scrim">
         <nav class="liquid-pill w-full max-w-[432px] rounded-full p-1.5 grid grid-cols-4 gap-1 pointer-events-auto select-none">
           ${(
             [

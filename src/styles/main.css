@@ -18,9 +18,9 @@
   --p-ok-soft: rgba(5, 150, 105, 0.12);
 
   --glass-bg: rgba(255, 255, 255, 0.84);
-  --glass-bar-bg: rgba(255, 255, 255, 0.72);
-  --glass-strong: rgba(255, 255, 255, 0.80);
-  --glass-border: rgba(255, 255, 255, 0.92);
+  --glass-bar-bg: rgba(255, 255, 255, 0.90);
+  --glass-strong: rgba(255, 255, 255, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.94);
   --glass-rim: inset 0 1px 1px rgba(255, 255, 255, 0.96), inset 0 -1px 1px rgba(15, 23, 42, 0.04);
   --glass-shadow: 0 6px 20px -6px rgba(30, 58, 138, 0.11), 0 1px 3px rgba(15, 23, 42, 0.04);
   --pill-shadow: 0 12px 28px -8px rgba(30, 58, 138, 0.22), 0 3px 10px rgba(15, 23, 42, 0.07);
@@ -66,26 +66,46 @@ body {
   contain: layout style;
 }
 
-/* Fixed top floating bar: lightweight GPU-accelerated liquid glass */
+/* Fixed top floating bar: frosted milk-glass with zero bleed-through */
 .liquid-bar {
   background: var(--glass-bar-bg);
-  backdrop-filter: blur(12px) saturate(145%);
-  -webkit-backdrop-filter: blur(12px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-rim), var(--glass-shadow);
   transform: translateZ(0);
   will-change: transform;
 }
 
-/* Fixed bottom floating pill & sheets: lightweight GPU-accelerated liquid glass */
+/* Fixed bottom floating pill & sheets: frosted milk-glass with crisp readability */
 .liquid-pill {
   background: var(--glass-strong);
-  backdrop-filter: blur(12px) saturate(145%);
-  -webkit-backdrop-filter: blur(12px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-rim), var(--pill-shadow);
   transform: translateZ(0);
   will-change: transform;
+}
+
+/* Soft fade scrims so dense graph nodes melt away behind fixed bars */
+.top-bar-scrim {
+  background: linear-gradient(
+    to bottom,
+    rgba(238, 242, 251, 0.92) 0%,
+    rgba(238, 242, 251, 0.55) 68%,
+    rgba(238, 242, 251, 0) 100%
+  );
+}
+
+.bottom-nav-scrim {
+  background: linear-gradient(
+    to top,
+    rgba(238, 242, 251, 0.96) 0%,
+    rgba(238, 242, 251, 0.78) 52%,
+    rgba(238, 242, 251, 0) 100%
+  );
+  padding-bottom: max(env(safe-area-inset-bottom), 14px);
 }
 
 .sub-glass {
