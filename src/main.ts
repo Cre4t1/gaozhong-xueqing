@@ -82,6 +82,7 @@ const appState = {
   drafts: [] as OfflineDraft[],
   tab: 'dashboard' as TabKey,
   graphView: 'logic' as 'logic' | 'chapter',
+  collapsedBooks: new Set<string>(),
   paperMode: 'weekly' as PaperMode,
   skipRecentPrint: true,
   includeAnswerSheet: true,
@@ -201,7 +202,7 @@ function openSheet(title: string, bodyHtml: string, onBind?: (body: HTMLElement)
         <div class="w-10 h-1 rounded-full opacity-25" style="background:var(--p-fg)"></div>
       </div>
       <div class="px-4 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b" style="border-color:var(--sub-border)">
-        <h3 class="text-sm font-bold truncate">${escapeHtml(title)}</h3>
+        <h3 class="text-sm font-bold truncate">${renderMixedLatex(title)}</h3>
         <button id="sheetCloseBtn" class="m3-btn sub-glass text-xs px-3 py-1 rounded-full font-medium shrink-0" style="color:var(--p-muted)">关闭</button>
       </div>
       <div id="sheetBody" class="p-4 overflow-y-auto no-scrollbar overscroll-contain space-y-3 text-xs pb-6" style="-webkit-overflow-scrolling: touch;">${bodyHtml}</div>
@@ -505,7 +506,7 @@ function renderDashboard(container: HTMLElement): void {
                   return `
                     <button data-kp="${kp.id}" class="m3-btn sub-glass w-full text-left p-3 rounded-[18px] space-y-2">
                       <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-semibold truncate">${i + 1}. ${escapeHtml(kp.name)}</span>
+                        <span class="text-xs font-semibold truncate">${i + 1}. ${renderMixedLatex(kp.name)}</span>
                         <span class="text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0" style="background:${hm.bg};color:${hm.fg}">
                           错${kp.mistakeCount}${kp.relapseCount > 0 ? ` · 复发${kp.relapseCount}` : ''}
                         </span>
@@ -593,6 +594,14 @@ function renderDashboard(container: HTMLElement): void {
     appState.tab = 'mistakes';
     renderApp();
   });
+  container.querySelectorAll('[data-toggle-book]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const book = (el as HTMLElement).dataset.toggleBook!;
+      if (appState.collapsedBooks.has(book)) appState.collapsedBooks.delete(book);
+      else appState.collapsedBooks.add(book);
+      renderApp();
+    });
+  });
   container.querySelectorAll('[data-kp]').forEach((el) => {
     el.addEventListener('click', () => openKpDetailSheet((el as HTMLElement).dataset.kp!));
   });
@@ -641,7 +650,7 @@ function renderGraph(container: HTMLElement): void {
                     <button data-kp="${kp.id}" class="m3-btn sub-glass w-full text-left relative p-3 rounded-[18px]">
                       <span class="w-3 h-3 rounded-full absolute -left-[23px] top-3.5 ring-4 ring-white/40" style="background:${hm.dot}"></span>
                       <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-bold">${escapeHtml(kp.name)}</span>
+                        <span class="text-xs font-bold">${renderMixedLatex(kp.name)}</span>
                         <span class="text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0" style="background:${hm.bg};color:${hm.fg}">
                           ${kp.mistakeCount > 0 ? `错${kp.mistakeCount}` : '稳'}
                         </span>
@@ -672,33 +681,44 @@ function renderGraph(container: HTMLElement): void {
     }
     listHtml = Array.from(books.entries())
       .map(([book, chapMap]) => {
-        const chapBlocks = Array.from(chapMap.entries())
-          .map(
-            ([chap, items]) => `
-            <div class="space-y-1.5">
-              <div class="text-[11px] font-semibold px-1" style="color:var(--p-muted)">${escapeHtml(chap)}</div>
-              <div class="space-y-1.5">
-                ${items
-                  .map((kp) => {
-                    const hm = getHeatMeta(kp);
-                    return `
-                      <button data-kp="${kp.id}" class="m3-btn sub-glass w-full text-left p-3 rounded-[18px] flex items-center justify-between gap-2">
-                        <div class="min-w-0">
-                          <div class="text-xs font-bold truncate">${escapeHtml(kp.name)}</div>
-                          <div class="text-[11px] truncate mt-0.5" style="color:var(--p-muted)">${kp.formulas.length} 条公式 · ${kp.methods.length} 种方法</div>
-                        </div>
-                        <span class="text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0" style="background:${hm.bg};color:${hm.fg}">${hm.label}</span>
-                      </button>`;
-                  })
-                  .join('')}
-              </div>
-            </div>`
-          )
-          .join('');
+        const isCollapsed = appState.collapsedBooks.has(book);
+        const bookKpCount = Array.from(chapMap.values()).reduce((sum, arr) => sum + arr.length, 0);
+        const chapBlocks = isCollapsed
+          ? ''
+          : Array.from(chapMap.entries())
+              .map(
+                ([chap, items]) => `
+                <div class="space-y-1.5">
+                  <div class="text-[11px] font-semibold px-1" style="color:var(--p-muted)">${escapeHtml(chap)}</div>
+                  <div class="space-y-1.5">
+                    ${items
+                      .map((kp) => {
+                        const hm = getHeatMeta(kp);
+                        const mCount = kp.solvingMethods?.length ?? kp.methods.length;
+                        return `
+                          <button data-kp="${kp.id}" class="m3-btn sub-glass w-full text-left p-3 rounded-[18px] flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                              <div class="text-xs font-bold truncate">${renderMixedLatex(kp.name)}</div>
+                              <div class="text-[11px] truncate mt-0.5" style="color:var(--p-muted)">${kp.formulas.length} 条公式 · ${mCount} 套解题招式</div>
+                            </div>
+                            <span class="text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0" style="background:${hm.bg};color:${hm.fg}">${hm.label}</span>
+                          </button>`;
+                      })
+                      .join('')}
+                  </div>
+                </div>`
+              )
+              .join('');
         return `
           <section class="liquid-glass rounded-[26px] p-4 space-y-3">
-            <div class="text-xs font-bold" style="color:var(--p-accent)">${escapeHtml(book)}</div>
-            <div class="space-y-3">${chapBlocks}</div>
+            <button data-toggle-book="${escapeHtml(book)}" class="w-full flex items-center justify-between text-left">
+              <span class="text-xs font-bold" style="color:var(--p-accent)">${escapeHtml(book)}</span>
+              <span class="flex items-center gap-1.5 text-[11px]" style="color:var(--p-muted)">
+                <span>${chapMap.size}章 · ${bookKpCount}考点</span>
+                <span>${isCollapsed ? '▸' : '▾'}</span>
+              </span>
+            </button>
+            ${isCollapsed ? '' : `<div class="space-y-3">${chapBlocks}</div>`}
           </section>`;
       })
       .join('');
@@ -734,6 +754,14 @@ function renderGraph(container: HTMLElement): void {
   container.querySelector('#viewChapter')?.addEventListener('click', () => {
     appState.graphView = 'chapter';
     renderApp();
+  });
+  container.querySelectorAll('[data-toggle-book]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const book = (el as HTMLElement).dataset.toggleBook!;
+      if (appState.collapsedBooks.has(book)) appState.collapsedBooks.delete(book);
+      else appState.collapsedBooks.add(book);
+      renderApp();
+    });
   });
   container.querySelectorAll('[data-kp]').forEach((el) => {
     el.addEventListener('click', () => openKpDetailSheet((el as HTMLElement).dataset.kp!));
@@ -780,11 +808,36 @@ function openKpDetailSheet(kpId: string): void {
       ${kp.formulas.map((f) => `<div class="sub-glass p-3 rounded-[16px] overflow-x-auto">${renderFormula(f, true)}</div>`).join('')}
     </div>
 
-    <div class="space-y-1.5">
-      <div class="font-bold">常用解题方法与套路</div>
-      <ul class="space-y-1.5 list-disc pl-4 leading-relaxed">
-        ${kp.methods.map((m) => `<li>${renderMixedLatex(m)}</li>`).join('')}
-      </ul>
+    <div class="space-y-2">
+      <div class="font-bold flex items-center justify-between">
+        <span>解题方法与破题招式</span>
+        <span class="text-[11px] font-medium" style="color:var(--p-muted)">${kp.solvingMethods?.length ?? kp.methods.length} 套</span>
+      </div>
+      ${
+        kp.solvingMethods && kp.solvingMethods.length > 0
+          ? `<div class="space-y-2.5">
+              ${kp.solvingMethods
+                .map(
+                  (sm, idx) => `
+                  <div class="sub-glass rounded-[18px] p-3 space-y-2">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0" style="background:linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">${idx + 1}</span>
+                      <span class="text-xs font-bold">${renderMixedLatex(sm.title)}</span>
+                    </div>
+                    <div class="px-2.5 py-1.5 rounded-xl text-[11px] leading-relaxed" style="background:var(--p-accent-soft);color:var(--p-accent)">
+                      <strong>审题信号：</strong>${renderMixedLatex(sm.trigger)}
+                    </div>
+                    <ol class="space-y-1 pl-4 list-decimal text-xs leading-relaxed">
+                      ${sm.steps.map((st) => `<li>${renderMixedLatex(st)}</li>`).join('')}
+                    </ol>
+                  </div>`
+                )
+                .join('')}
+            </div>`
+          : `<ul class="space-y-1.5 list-disc pl-4 leading-relaxed">
+              ${kp.methods.map((m) => `<li>${renderMixedLatex(m)}</li>`).join('')}
+            </ul>`
+      }
     </div>
 
     <div class="p-3 rounded-[18px] space-y-1" style="background:var(--p-warn-soft);color:var(--p-warn)">
@@ -1763,8 +1816,12 @@ function openGradePaperSheet(paperId: string): void {
                       ${m.rawImageDataUrl ? `<img src="${m.rawImageDataUrl}" class="w-full max-h-40 object-contain rounded-lg border border-slate-200 bg-white" />` : ''}
                       ${
                         mainKp
-                          ? `<div class="text-[11px] leading-relaxed" style="color:var(--p-muted)">
-                              <strong style="color:var(--p-fg)">${escapeHtml(mainKp.name)}：</strong>${escapeHtml(mainKp.methods.join('；'))}
+                          ? `<div class="text-[11px] leading-relaxed space-y-1" style="color:var(--p-muted)">
+                              <div><strong style="color:var(--p-fg)">${renderMixedLatex(mainKp.name)}：</strong>${
+                                mainKp.solvingMethods?.[0]
+                                  ? `${renderMixedLatex(mainKp.solvingMethods[0].title)}（${renderMixedLatex(mainKp.solvingMethods[0].trigger)}）`
+                                  : renderMixedLatex(mainKp.methods.join('；'))
+                              }</div>
                             </div>`
                           : ''
                       }

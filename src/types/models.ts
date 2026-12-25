@@ -18,6 +18,12 @@ export interface SubjectConfig {
   isCustom?: boolean;
 }
 
+export interface SolvingMethod {
+  title: string;
+  trigger: string;
+  steps: string[];
+}
+
 export interface KnowledgePoint {
   id: string;
   subject: string;
@@ -32,6 +38,7 @@ export interface KnowledgePoint {
   concepts: string;
   formulas: string[];
   methods: string[];
+  solvingMethods?: SolvingMethod[];
   pitfalls: string;
   mistakeCount: number;
   relapseCount: number;

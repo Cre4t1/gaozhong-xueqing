@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { BUILTIN_SUBJECTS } from '../data/subjects';
-import { MATH_SUJIAO_BOOKS, MATH_SUJIAO_KPS } from '../data/math_sujiao';
+import { MATH_GRAPH_VERSION, MATH_SUJIAO_BOOKS, MATH_SUJIAO_KPS } from '../data/math_sujiao';
 import type {
   AppSettings,
   KnowledgePoint,
@@ -133,10 +133,16 @@ async function seedIfNeeded(): Promise<void> {
   }
 
   const existingKps = await getAll<KnowledgePoint>(STORES.knowledgePoints);
-  if (existingKps.filter((k) => k.subject === 'math').length === 0) {
+  const settingRows = await getAll<{ key: string; value: string }>(STORES.settings);
+  const storedVer = Number(settingRows.find((r) => r.key === 'mathGraphVersion')?.value ?? 0);
+  const mathKpsCount = existingKps.filter((k) => k.subject === 'math').length;
+
+  if (mathKpsCount === 0 || storedVer < MATH_GRAPH_VERSION) {
+    // Smooth upgrade: upsert latest fine-grained math KPs while preserving all mistakes/settings
     for (const kp of MATH_SUJIAO_KPS) {
       await putItem(STORES.knowledgePoints, kp);
     }
+    await putItem(STORES.settings, { key: 'mathGraphVersion', value: String(MATH_GRAPH_VERSION) });
   }
 }
 
@@ -274,10 +280,25 @@ export async function initAndLoadAll(): Promise<HydratedState> {
   activePapers.sort((a, b) => b.createdAt - a.createdAt);
   drafts.sort((a, b) => b.createdAt - a.createdAt);
 
-  const mathOrderMap = new Map(MATH_SUJIAO_KPS.map((kp) => [kp.id, kp.textbookOrder ?? 0]));
+  const mathDefMap = new Map(MATH_SUJIAO_KPS.map((kp) => [kp.id, kp]));
   const normalizedKps = rawKps.map((kp) => {
-    if (kp.subject === 'math' && kp.textbookOrder == null && mathOrderMap.has(kp.id)) {
-      return { ...kp, textbookOrder: mathOrderMap.get(kp.id) };
+    const def = kp.subject === 'math' ? mathDefMap.get(kp.id) : undefined;
+    if (def) {
+      return {
+        ...kp,
+        name: def.name,
+        textbookOrder: def.textbookOrder,
+        concepts: def.concepts,
+        formulas: def.formulas,
+        methods: def.methods,
+        solvingMethods: def.solvingMethods,
+        pitfalls: def.pitfalls,
+        logicTrack: def.logicTrack,
+        logicOrder: def.logicOrder,
+        prereqIds: def.prereqIds,
+        chapter: def.chapter,
+        book: def.book,
+      };
     }
     return kp;
   });

@@ -9,7 +9,7 @@ export const BUILTIN_SUBJECTS: SubjectConfig[] = [
     color: '#2563eb',
     accent2: '#6366f1',
     available: true,
-    textbookNote: '苏教版(江苏) · 4册24章',
+    textbookNote: '苏教版(江苏) · 4册24章 · 90精细考点',
   },
   {
     id: 'physics',
