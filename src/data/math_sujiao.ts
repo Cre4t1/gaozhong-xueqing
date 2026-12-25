@@ -728,9 +728,10 @@ const SEEDS: KpSeed[] = [
   },
 ];
 
-export const MATH_SUJIAO_KPS: KnowledgePoint[] = SEEDS.map((s) => ({
+export const MATH_SUJIAO_KPS: KnowledgePoint[] = SEEDS.map((s, idx) => ({
   ...s,
   subject: 'math',
+  textbookOrder: idx + 1,
   mistakeCount: 0,
   relapseCount: 0,
 }));

@@ -1,6 +1,7 @@
 import './styles/main.css';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor } from '@capacitor/core';
+import { MATH_LOGIC_TRACKS } from './data/math_sujiao';
 import {
   exportFullBackupZip,
   importFullBackupZip,
@@ -14,6 +15,7 @@ import {
   saveMistake,
   savePendingPaper,
   saveSettings,
+  sortKnowledgePointsByTextbook,
 } from './db/storage';
 import { getDemoRecognitionResult, recognizeMistakeWithLLM, testApiConnection } from './services/llm';
 import { buildSmartPaper, isPrintedRecently, pickReplacementQuestion } from './services/paperBuilder';
@@ -610,7 +612,15 @@ function renderGraph(container: HTMLElement): void {
       list.push(kp);
       groups.set(kp.logicTrack, list);
     }
-    listHtml = Array.from(groups.entries())
+    const orderedTracks = Array.from(groups.entries()).sort(([a], [b]) => {
+      const ia = MATH_LOGIC_TRACKS.indexOf(a);
+      const ib = MATH_LOGIC_TRACKS.indexOf(b);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return a.localeCompare(b, 'zh-CN');
+    });
+    listHtml = orderedTracks
       .map(([track, items]) => {
         items.sort((a, b) => a.logicOrder - b.logicOrder);
         return `
@@ -648,8 +658,9 @@ function renderGraph(container: HTMLElement): void {
       })
       .join('');
   } else {
+    const orderedKps = sortKnowledgePointsByTextbook(kps);
     const books = new Map<string, Map<string, KnowledgePoint[]>>();
-    for (const kp of kps) {
+    for (const kp of orderedKps) {
       let chapMap = books.get(kp.book);
       if (!chapMap) {
         chapMap = new Map();

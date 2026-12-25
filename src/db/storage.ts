@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { BUILTIN_SUBJECTS } from '../data/subjects';
-import { MATH_SUJIAO_KPS } from '../data/math_sujiao';
+import { MATH_SUJIAO_BOOKS, MATH_SUJIAO_KPS } from '../data/math_sujiao';
 import type {
   AppSettings,
   KnowledgePoint,
@@ -179,6 +179,44 @@ export interface HydratedState {
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
+function getBookOrder(book: string): number {
+  const exactIdx = MATH_SUJIAO_BOOKS.indexOf(book);
+  if (exactIdx >= 0) return exactIdx;
+  if (book.includes('选择性必修') || book.includes('选必')) {
+    if (book.includes('一') || book.includes('上') || book.includes('1')) return 10;
+    if (book.includes('二') || book.includes('中') || book.includes('2')) return 11;
+    if (book.includes('三') || book.includes('下') || book.includes('3')) return 12;
+    return 13;
+  }
+  if (book.includes('必修')) {
+    if (book.includes('一') || book.includes('上') || book.includes('1')) return 0;
+    if (book.includes('二') || book.includes('下') || book.includes('2')) return 1;
+    if (book.includes('三') || book.includes('3')) return 2;
+    return 3;
+  }
+  return 99;
+}
+
+function getChapterNumber(chapter: string): number {
+  const match = /第\s*(\d+)\s*[章单元课节]/.exec(chapter);
+  if (match) return Number(match[1]);
+  const numMatch = /(\d+)/.exec(chapter);
+  return numMatch ? Number(numMatch[1]) : 999;
+}
+
+export function sortKnowledgePointsByTextbook(kps: KnowledgePoint[]): KnowledgePoint[] {
+  return [...kps].sort((a, b) => {
+    const bookDiff = getBookOrder(a.book) - getBookOrder(b.book);
+    if (bookDiff !== 0) return bookDiff;
+    if (a.book !== b.book) return a.book.localeCompare(b.book, 'zh-CN');
+    const chapDiff = getChapterNumber(a.chapter) - getChapterNumber(b.chapter);
+    if (chapDiff !== 0) return chapDiff;
+    const orderDiff = (a.textbookOrder ?? a.logicOrder) - (b.textbookOrder ?? b.logicOrder);
+    if (orderDiff !== 0) return orderDiff;
+    return a.id.localeCompare(b.id);
+  });
+}
+
 export function recomputeKpStats(
   kps: KnowledgePoint[],
   mistakes: MistakeItem[]
@@ -236,11 +274,24 @@ export async function initAndLoadAll(): Promise<HydratedState> {
   activePapers.sort((a, b) => b.createdAt - a.createdAt);
   drafts.sort((a, b) => b.createdAt - a.createdAt);
 
-  const knowledgePoints = recomputeKpStats(rawKps, mistakes);
-  // Keep persisted stats in sync silently
+  const mathOrderMap = new Map(MATH_SUJIAO_KPS.map((kp) => [kp.id, kp.textbookOrder ?? 0]));
+  const normalizedKps = rawKps.map((kp) => {
+    if (kp.subject === 'math' && kp.textbookOrder == null && mathOrderMap.has(kp.id)) {
+      return { ...kp, textbookOrder: mathOrderMap.get(kp.id) };
+    }
+    return kp;
+  });
+
+  const knowledgePoints = sortKnowledgePointsByTextbook(recomputeKpStats(normalizedKps, mistakes));
+  // Keep persisted stats and textbookOrder in sync silently
   for (const kp of knowledgePoints) {
     const old = rawKps.find((x) => x.id === kp.id);
-    if (!old || old.mistakeCount !== kp.mistakeCount || old.relapseCount !== kp.relapseCount) {
+    if (
+      !old ||
+      old.mistakeCount !== kp.mistakeCount ||
+      old.relapseCount !== kp.relapseCount ||
+      old.textbookOrder !== kp.textbookOrder
+    ) {
       await putItem(STORES.knowledgePoints, kp);
     }
   }
@@ -315,6 +366,7 @@ export async function importSubjectPack(jsonText: string): Promise<{ subject: Su
     await putItem(STORES.knowledgePoints, {
       ...raw,
       subject: subj.id,
+      textbookOrder: raw.textbookOrder ?? count + 1,
       mistakeCount: 0,
       relapseCount: 0,
     });

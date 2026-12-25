@@ -27,6 +27,7 @@ export interface KnowledgePoint {
   chapter: string;
   logicTrack: string;
   logicOrder: number;
+  textbookOrder?: number;
   prereqIds: string[];
   concepts: string;
   formulas: string[];
