@@ -17,7 +17,12 @@ import {
   saveSettings,
   sortKnowledgePointsByTextbook,
 } from './db/storage';
-import { getDemoRecognitionResult, recognizeMistakeWithLLM, testApiConnection } from './services/llm';
+import {
+  getDemoRecognitionResult,
+  matchKpsForSubjectWithLLM,
+  recognizeMistakeWithLLM,
+  testApiConnection,
+} from './services/llm';
 import { buildSmartPaper, isPrintedRecently, pickReplacementQuestion } from './services/paperBuilder';
 import { buildPrintableExamHtml, exportExamPdf, shareBackupFile } from './services/printExport';
 import {
@@ -59,6 +64,8 @@ interface CaptureState {
   isDemo?: boolean;
   errorMsg?: string;
   elapsedSec?: string;
+  loadingStage?: string;
+  autoSwitchedFrom?: string;
 }
 
 const appState = {
@@ -914,10 +921,10 @@ function renderCapture(container: HTMLElement): void {
     container.innerHTML = `
       <section class="liquid-glass rounded-[28px] p-10 text-center space-y-3.5">
         <div class="w-10 h-10 mx-auto rounded-full border-[3px] spin" style="border-color:var(--p-accent);border-top-color:transparent"></div>
-        <div class="text-sm font-bold">多模态大模型识别中...</div>
+        <div class="text-sm font-bold">${escapeHtml(c.loadingStage || '多模态大模型识别中...')}</div>
         <div class="text-xs space-y-1" style="color:var(--p-muted)">
           <div>1. 忽略黑笔/红蓝笔手写，提取印刷体题干与公式</div>
-          <div>2. 对照本地 ${escapeHtml(subj.name)}（${gradeLabel}）标准知识点定位</div>
+          <div>2. 自动判定所属学科，并匹配本地标准知识点</div>
           <div>3. 顺带生成核对用参考答案</div>
         </div>
       </section>
@@ -1009,6 +1016,14 @@ function renderCapture(container: HTMLElement): void {
           </div>
           <button id="btnRecap" class="text-xs font-medium" style="color:var(--p-muted)">重新拍</button>
         </div>
+
+        ${
+          c.autoSwitchedFrom
+            ? `<div class="p-2.5 rounded-2xl text-[11px] font-medium" style="background:var(--p-accent-soft);color:var(--p-accent)">
+                已自动识别为「${escapeHtml(subj.name)}」（已从${escapeHtml(c.autoSwitchedFrom)}自动切换，入库将归入${escapeHtml(subj.name)}）
+              </div>`
+            : ''
+        }
 
         ${
           c.isDemo
@@ -1215,7 +1230,7 @@ function renderCapture(container: HTMLElement): void {
         </div>
         <div class="text-xs font-semibold">对着孩子试卷上的错题拍照</div>
         <div class="text-[11px] leading-relaxed" style="color:var(--p-muted)">
-          拍完可框选单道题。黑笔草稿与红笔批改会自动忽略，还原干净印刷体并精准匹配本地知识点。
+          拍完可框选单道题。自动忽略黑笔草稿与红笔批改，自动识别所属学科并精准匹配本地知识点。
         </div>
       </div>
 
@@ -1296,28 +1311,66 @@ function renderCapture(container: HTMLElement): void {
 async function runRecognition(imageDataUrl: string): Promise<void> {
   appState.capture.step = 'loading';
   appState.capture.errorMsg = undefined;
+  appState.capture.loadingStage = undefined;
+  appState.capture.autoSwitchedFrom = undefined;
   renderApp();
   const t0 = performance.now();
+  const origSubj = getCurrentSubject();
+  const availableSubjects = appState.subjects
+    .filter((s) => s.available)
+    .map((s) => ({ id: s.id, name: s.name }));
   try {
     const res = await recognizeMistakeWithLLM({
       settings: appState.settings,
-      subjectName: getCurrentSubject().name,
+      currentSubjectId: origSubj.id,
+      subjectName: origSubj.name,
+      availableSubjects,
       imageDataUrl,
       availableKps: getVisibleKps(),
     });
+    let finalKpIds = res.kpIds;
+    let autoSwitchedFrom: string | undefined;
+
+    if (res.detectedSubject && res.detectedSubject !== origSubj.id) {
+      const targetSubj = appState.subjects.find(
+        (s) => s.id === res.detectedSubject && s.available
+      );
+      if (targetSubj) {
+        appState.capture.loadingStage = `识别为「${targetSubj.name}」，正在自动切换并匹配知识点...`;
+        renderApp();
+        appState.settings = await saveSettings({ currentSubject: targetSubj.id });
+        appState.collapsedBooks.clear();
+        appState.draftPaperIds = [];
+        const visibleTargetKps = getVisibleKps();
+        const targetKps = visibleTargetKps.length > 0 ? visibleTargetKps : getSubjectKps();
+        finalKpIds = await matchKpsForSubjectWithLLM({
+          settings: appState.settings,
+          subjectName: targetSubj.name,
+          stemLatex: res.stemLatex,
+          answerKey: res.answerKey,
+          availableKps: targetKps,
+        });
+        autoSwitchedFrom = origSubj.name;
+        showToast(`已自动识别并切换至「${targetSubj.name}」`);
+      }
+    }
+
     appState.capture = {
       ...appState.capture,
       step: 'done',
       stemLatex: res.stemLatex,
       qType: res.qType,
-      kpIds: res.kpIds,
+      kpIds: finalKpIds,
       answerKey: res.answerKey,
       answerManual: false,
       isDemo: false,
+      loadingStage: undefined,
+      autoSwitchedFrom,
       elapsedSec: ((performance.now() - t0) / 1000).toFixed(1),
     };
   } catch (err) {
     appState.capture.step = 'error';
+    appState.capture.loadingStage = undefined;
     appState.capture.errorMsg = err instanceof Error ? err.message : '识别失败';
   }
   renderApp();
@@ -2171,7 +2224,7 @@ function openSettingsSheet(): void {
     </div>
 
     <div class="pt-2 text-center text-[11px]" style="color:var(--p-muted)">
-      高中错题学情 v1.2 · 全九科(江苏) 离线知识图谱版
+      高中错题学情 v1.2.1 · 全九科(江苏) 自动识科离线版
     </div>
   `;
 
