@@ -1,7 +1,7 @@
 import './styles/main.css';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor } from '@capacitor/core';
-import { MATH_LOGIC_TRACKS } from './data/math_sujiao';
+import { getSubjectMeta } from './data/subjectRegistry';
 import {
   exportFullBackupZip,
   importFullBackupZip,
@@ -36,18 +36,13 @@ import {
 import { openCropModal, openDiagramEditorModal } from './ui/diagramEditor';
 import { ICONS } from './ui/icons';
 import { compressImageDataUrl } from './utils/imageEnhance';
-import { escapeHtml, renderFormula, renderMixedLatex } from './utils/latex';
+import { escapeHtml, renderKpFormula, renderMixedLatex } from './utils/latex';
 import { lockBodyScroll, unlockBodyScroll } from './utils/scrollLock';
 
 type TabKey = 'dashboard' | 'graph' | 'capture' | 'mistakes';
 type ArchivePool = 'pending_papers' | 'new' | 'stubborn' | 'done';
 
 const GRADE_LABELS: Record<Grade, string> = { 1: '高一', 2: '高二', 3: '高三' };
-const GRADE_SUBTITLE: Record<Grade, string> = {
-  1: '必修一/二视野',
-  2: '选必一/二 · 含高一前置',
-  3: '全4册总复习视野',
-};
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
 interface CaptureState {
@@ -325,10 +320,10 @@ function renderApp(): void {
 
   const subj = getCurrentSubject();
   const grade = appState.settings.currentGrade;
-  const subLabel =
-    subj.id === 'math'
-      ? `苏教版 · ${GRADE_SUBTITLE[grade]}`
-      : `${subj.textbookNote.split('·')[0].trim()} · ${GRADE_LABELS[grade]}`;
+  const subjMeta = getSubjectMeta(subj.id);
+  const subLabel = subj.isCustom
+    ? `${subj.textbookNote.split('·')[0].trim()} · ${GRADE_LABELS[grade]}`
+    : subjMeta.gradeSubtitles[grade];
 
   rootEl.innerHTML = `
     <div class="max-w-[460px] mx-auto min-h-screen flex flex-col relative">
@@ -431,6 +426,8 @@ function renderApp(): void {
 
 // ==================== Tab 1: 学情诊断首页 ====================
 function renderDashboard(container: HTMLElement): void {
+  const subj = getCurrentSubject();
+  const subjMeta = getSubjectMeta(subj.id);
   const kps = getVisibleKps();
   const mistakes = getVisibleMistakes();
   const now = Date.now();
@@ -472,7 +469,7 @@ function renderDashboard(container: HTMLElement): void {
         <div class="space-y-1">
           <div class="text-sm font-bold">还没有录入错题</div>
           <p class="text-xs leading-relaxed" style="color:var(--p-muted)">
-            已内置江苏 2019 苏教版高中数学 4 册全部 ${getSubjectKps().length} 个核心知识点。拍下孩子的第一道错题，这里会自动生成客观薄弱榜。
+            已内置${escapeHtml(subj.name)}（${escapeHtml(subj.textbookNote)}）全部 ${getSubjectKps().length} 个知识点与解题方法。拍下孩子的第一道错题，这里会自动生成客观薄弱榜。
           </p>
         </div>
         <div class="grid grid-cols-2 gap-2 pt-1 text-xs">
@@ -558,9 +555,9 @@ function renderDashboard(container: HTMLElement): void {
     ${
       sortedWeak.length > 0
         ? `
-      <!-- 高频出错公式速览 -->
+      <!-- 高频出错公式/要点速览 -->
       <section class="liquid-glass rounded-[26px] p-4 space-y-2.5">
-        <h2 class="text-sm font-bold tracking-tight">高频出错公式速览</h2>
+        <h2 class="text-sm font-bold tracking-tight">${escapeHtml(subjMeta.formulaQuickTitle)}</h2>
         <div class="space-y-2">
           ${sortedWeak
             .slice(0, 2)
@@ -568,7 +565,7 @@ function renderDashboard(container: HTMLElement): void {
               (kp) => `
               <button data-kp="${kp.id}" class="m3-btn sub-glass w-full text-left p-3 rounded-[18px] space-y-1.5">
                 <div class="text-xs font-medium" style="color:var(--p-muted)">${escapeHtml(kp.name)}</div>
-                <div class="overflow-x-auto">${renderFormula(kp.formulas[0] ?? '', false)}</div>
+                <div class="overflow-x-auto text-xs">${renderKpFormula(kp.formulas[0] ?? '', subjMeta.formulaFormat, false)}</div>
               </button>`
             )
             .join('')}
@@ -609,6 +606,7 @@ function renderDashboard(container: HTMLElement): void {
 
 // ==================== Tab 2: 双视图知识图谱 ====================
 function renderGraph(container: HTMLElement): void {
+  const subjMeta = getSubjectMeta(appState.settings.currentSubject);
   const kps = getVisibleKps();
   const totalSubjectKps = getSubjectKps().length;
   const hiddenCount = totalSubjectKps - kps.length;
@@ -622,8 +620,8 @@ function renderGraph(container: HTMLElement): void {
       groups.set(kp.logicTrack, list);
     }
     const orderedTracks = Array.from(groups.entries()).sort(([a], [b]) => {
-      const ia = MATH_LOGIC_TRACKS.indexOf(a);
-      const ib = MATH_LOGIC_TRACKS.indexOf(b);
+      const ia = subjMeta.logicTracks.indexOf(a);
+      const ib = subjMeta.logicTracks.indexOf(b);
       if (ia >= 0 && ib >= 0) return ia - ib;
       if (ia >= 0) return -1;
       if (ib >= 0) return 1;
@@ -699,7 +697,7 @@ function renderGraph(container: HTMLElement): void {
                           <button data-kp="${kp.id}" class="m3-btn sub-glass w-full text-left p-3 rounded-[18px] flex items-center justify-between gap-2">
                             <div class="min-w-0">
                               <div class="text-xs font-bold truncate">${renderMixedLatex(kp.name)}</div>
-                              <div class="text-[11px] truncate mt-0.5" style="color:var(--p-muted)">${kp.formulas.length} 条公式 · ${mCount} 套解题招式</div>
+                              <div class="text-[11px] truncate mt-0.5" style="color:var(--p-muted)">${kp.formulas.length} ${escapeHtml(subjMeta.formulaUnit)} · ${mCount} 套解题招式</div>
                             </div>
                             <span class="text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0" style="background:${hm.bg};color:${hm.fg}">${hm.label}</span>
                           </button>`;
@@ -771,6 +769,7 @@ function renderGraph(container: HTMLElement): void {
 function openKpDetailSheet(kpId: string): void {
   const kp = getKpById(kpId);
   if (!kp) return;
+  const subjMeta = getSubjectMeta(kp.subject);
   const hm = getHeatMeta(kp);
   const prereqs = kp.prereqIds.map((id) => getKpById(id)).filter((x): x is KnowledgePoint => Boolean(x));
   const relatedMistakes = appState.mistakes.filter((m) => m.kpIds.includes(kp.id));
@@ -804,8 +803,8 @@ function openKpDetailSheet(kpId: string): void {
     }
 
     <div class="space-y-1.5">
-      <div class="font-bold">核心公式 / 定理</div>
-      ${kp.formulas.map((f) => `<div class="sub-glass p-3 rounded-[16px] overflow-x-auto">${renderFormula(f, true)}</div>`).join('')}
+      <div class="font-bold">${escapeHtml(subjMeta.formulaSectionTitle)}</div>
+      ${kp.formulas.map((f) => `<div class="sub-glass p-3 rounded-[16px] overflow-x-auto">${renderKpFormula(f, subjMeta.formulaFormat, true)}</div>`).join('')}
     </div>
 
     <div class="space-y-2">
@@ -1258,7 +1257,7 @@ function renderCapture(container: HTMLElement): void {
   container.querySelector('#btnTakePhoto')?.addEventListener('click', () => void handleImagePick('camera'));
   container.querySelector('#btnPickGallery')?.addEventListener('click', () => void handleImagePick('gallery'));
   container.querySelector('#btnDemoRecognize')?.addEventListener('click', () => {
-    const demo = getDemoRecognitionResult(getVisibleKps());
+    const demo = getDemoRecognitionResult(appState.settings.currentSubject, getVisibleKps());
     appState.capture = {
       step: 'done',
       stemLatex: demo.stemLatex,
@@ -2081,7 +2080,7 @@ function openPrintPreviewSheet(items: MistakeItem[]): void {
 function openSubjectDrawer(): void {
   const body = `
     <p class="text-[11px]" style="color:var(--p-muted)">
-      各学科的数据、薄弱榜、错题柜与待批改卷完全隔离。其他学科可在「设置 → 导入学科知识包」中即插即用。
+      已内置江苏新高考全部 9 科离线知识点与解题方法，各学科的数据、薄弱榜、错题柜与待批改卷完全隔离。也支持在设置中导入自定义 JSON 知识包。
     </p>
     <div class="grid grid-cols-2 gap-2">
       ${appState.subjects
@@ -2113,6 +2112,7 @@ function openSubjectDrawer(): void {
           return;
         }
         appState.settings = await saveSettings({ currentSubject: sid });
+        appState.collapsedBooks.clear();
         appState.draftPaperIds = [];
         resetCapture();
         closeSheet();
@@ -2171,7 +2171,7 @@ function openSettingsSheet(): void {
     </div>
 
     <div class="pt-2 text-center text-[11px]" style="color:var(--p-muted)">
-      高中错题学情 v1.0 · 苏教版(江苏) 数学 4 册离线版
+      高中错题学情 v1.2 · 全九科(江苏) 离线知识图谱版
     </div>
   `;
 

@@ -57,3 +57,17 @@ export function renderMixedLatex(input: string): string {
 export function renderFormula(tex: string, displayMode = false): string {
   return tryRender(tex, displayMode);
 }
+
+/**
+ * Renders a knowledge point formula/framework card in either pure LaTeX or mixed prose+LaTeX mode.
+ */
+export function renderKpFormula(
+  text: string,
+  format: 'latex' | 'mixed',
+  displayMode = false
+): string {
+  if (format === 'latex' && !text.includes('$')) {
+    return renderFormula(text, displayMode);
+  }
+  return `<div class="leading-relaxed">${renderMixedLatex(text)}</div>`;
+}

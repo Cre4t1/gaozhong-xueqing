@@ -1,6 +1,11 @@
 import JSZip from 'jszip';
 import { BUILTIN_SUBJECTS } from '../data/subjects';
-import { MATH_GRAPH_VERSION, MATH_SUJIAO_BOOKS, MATH_SUJIAO_KPS } from '../data/math_sujiao';
+import {
+  ALL_BUILTIN_KP_MAP,
+  ALL_BUILTIN_KPS,
+  BUILTIN_GRAPH_VERSION,
+  getSubjectMeta,
+} from '../data/subjectRegistry';
 import type {
   AppSettings,
   KnowledgePoint,
@@ -92,6 +97,22 @@ function putItem<T>(storeName: string, value: T): Promise<void> {
   );
 }
 
+function putMany<T>(storeName: string, items: T[]): Promise<void> {
+  if (items.length === 0) return Promise.resolve();
+  return openDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        for (const item of items) {
+          store.put(item);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      })
+  );
+}
+
 function deleteItem(storeName: string, key: string): Promise<void> {
   return openDb().then(
     (db) =>
@@ -118,31 +139,37 @@ function clearStore(storeName: string): Promise<void> {
 
 async function seedIfNeeded(): Promise<void> {
   const existingSubjects = await getAll<SubjectConfig>(STORES.subjects);
-  if (existingSubjects.length === 0) {
-    for (const s of BUILTIN_SUBJECTS) {
-      await putItem(STORES.subjects, s);
-    }
-  } else {
-    // Ensure newly added built-in subjects exist without overwriting custom ones
-    const ids = new Set(existingSubjects.map((s) => s.id));
-    for (const s of BUILTIN_SUBJECTS) {
-      if (!ids.has(s.id)) {
-        await putItem(STORES.subjects, s);
+  const existingById = new Map(existingSubjects.map((s) => [s.id, s]));
+  const subjectsToUpsert: SubjectConfig[] = [];
+  for (const s of BUILTIN_SUBJECTS) {
+    const existing = existingById.get(s.id);
+    if (!existing || !existing.isCustom) {
+      if (
+        !existing ||
+        existing.available !== s.available ||
+        existing.textbookNote !== s.textbookNote ||
+        existing.name !== s.name ||
+        existing.color !== s.color
+      ) {
+        subjectsToUpsert.push(s);
       }
     }
   }
+  await putMany(STORES.subjects, subjectsToUpsert);
 
   const existingKps = await getAll<KnowledgePoint>(STORES.knowledgePoints);
   const settingRows = await getAll<{ key: string; value: string }>(STORES.settings);
-  const storedVer = Number(settingRows.find((r) => r.key === 'mathGraphVersion')?.value ?? 0);
-  const mathKpsCount = existingKps.filter((k) => k.subject === 'math').length;
+  const storedVer = Number(settingRows.find((r) => r.key === 'builtinGraphVersion')?.value ?? 0);
+  const presentSubjects = new Set(existingKps.map((k) => k.subject));
+  const missingAnyBuiltin = BUILTIN_SUBJECTS.some((s) => !presentSubjects.has(s.id));
 
-  if (mathKpsCount === 0 || storedVer < MATH_GRAPH_VERSION) {
-    // Smooth upgrade: upsert latest fine-grained math KPs while preserving all mistakes/settings
-    for (const kp of MATH_SUJIAO_KPS) {
-      await putItem(STORES.knowledgePoints, kp);
-    }
-    await putItem(STORES.settings, { key: 'mathGraphVersion', value: String(MATH_GRAPH_VERSION) });
+  if (existingKps.length === 0 || storedVer < BUILTIN_GRAPH_VERSION || missingAnyBuiltin) {
+    // Smooth upgrade across all 9 built-in subjects while preserving all mistakes & settings
+    await putMany(STORES.knowledgePoints, ALL_BUILTIN_KPS);
+    await putItem(STORES.settings, {
+      key: 'builtinGraphVersion',
+      value: String(BUILTIN_GRAPH_VERSION),
+    });
   }
 }
 
@@ -185,20 +212,29 @@ export interface HydratedState {
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
-function getBookOrder(book: string): number {
-  const exactIdx = MATH_SUJIAO_BOOKS.indexOf(book);
-  if (exactIdx >= 0) return exactIdx;
+function getBookOrder(book: string, subject?: string): number {
+  if (subject) {
+    const books = getSubjectMeta(subject).books;
+    const idx = books.indexOf(book);
+    if (idx >= 0) return idx;
+  }
   if (book.includes('选择性必修') || book.includes('选必')) {
     if (book.includes('一') || book.includes('上') || book.includes('1')) return 10;
     if (book.includes('二') || book.includes('中') || book.includes('2')) return 11;
     if (book.includes('三') || book.includes('下') || book.includes('3')) return 12;
-    return 13;
+    if (book.includes('四') || book.includes('4')) return 13;
+    return 14;
+  }
+  if (book.includes('纲要')) {
+    if (book.includes('上')) return 0;
+    if (book.includes('下')) return 1;
   }
   if (book.includes('必修')) {
     if (book.includes('一') || book.includes('上') || book.includes('1')) return 0;
     if (book.includes('二') || book.includes('下') || book.includes('2')) return 1;
     if (book.includes('三') || book.includes('3')) return 2;
-    return 3;
+    if (book.includes('四') || book.includes('4')) return 3;
+    return 4;
   }
   return 99;
 }
@@ -212,13 +248,17 @@ function getChapterNumber(chapter: string): number {
 
 export function sortKnowledgePointsByTextbook(kps: KnowledgePoint[]): KnowledgePoint[] {
   return [...kps].sort((a, b) => {
-    const bookDiff = getBookOrder(a.book) - getBookOrder(b.book);
+    const bookDiff = getBookOrder(a.book, a.subject) - getBookOrder(b.book, b.subject);
     if (bookDiff !== 0) return bookDiff;
     if (a.book !== b.book) return a.book.localeCompare(b.book, 'zh-CN');
+    if (typeof a.textbookOrder === 'number' && typeof b.textbookOrder === 'number') {
+      const orderDiff = a.textbookOrder - b.textbookOrder;
+      if (orderDiff !== 0) return orderDiff;
+    }
     const chapDiff = getChapterNumber(a.chapter) - getChapterNumber(b.chapter);
     if (chapDiff !== 0) return chapDiff;
-    const orderDiff = (a.textbookOrder ?? a.logicOrder) - (b.textbookOrder ?? b.logicOrder);
-    if (orderDiff !== 0) return orderDiff;
+    const logicDiff = a.logicOrder - b.logicOrder;
+    if (logicDiff !== 0) return logicDiff;
     return a.id.localeCompare(b.id);
   });
 }
@@ -280,13 +320,13 @@ export async function initAndLoadAll(): Promise<HydratedState> {
   activePapers.sort((a, b) => b.createdAt - a.createdAt);
   drafts.sort((a, b) => b.createdAt - a.createdAt);
 
-  const mathDefMap = new Map(MATH_SUJIAO_KPS.map((kp) => [kp.id, kp]));
   const normalizedKps = rawKps.map((kp) => {
-    const def = kp.subject === 'math' ? mathDefMap.get(kp.id) : undefined;
-    if (def) {
+    const def = ALL_BUILTIN_KP_MAP.get(kp.id);
+    if (def && def.subject === kp.subject) {
       return {
         ...kp,
         name: def.name,
+        grade: def.grade,
         textbookOrder: def.textbookOrder,
         concepts: def.concepts,
         formulas: def.formulas,
@@ -304,18 +344,18 @@ export async function initAndLoadAll(): Promise<HydratedState> {
   });
 
   const knowledgePoints = sortKnowledgePointsByTextbook(recomputeKpStats(normalizedKps, mistakes));
-  // Keep persisted stats and textbookOrder in sync silently
-  for (const kp of knowledgePoints) {
-    const old = rawKps.find((x) => x.id === kp.id);
-    if (
+  // Batch-persist only changed stats or textbookOrder
+  const oldKpMap = new Map(rawKps.map((x) => [x.id, x]));
+  const dirtyKps = knowledgePoints.filter((kp) => {
+    const old = oldKpMap.get(kp.id);
+    return (
       !old ||
       old.mistakeCount !== kp.mistakeCount ||
       old.relapseCount !== kp.relapseCount ||
       old.textbookOrder !== kp.textbookOrder
-    ) {
-      await putItem(STORES.knowledgePoints, kp);
-    }
-  }
+    );
+  });
+  await putMany(STORES.knowledgePoints, dirtyKps);
 
   return {
     settings,
@@ -520,10 +560,8 @@ export async function importFullBackupZip(file: File): Promise<{ mistakeCount: n
   for (const s of parsed.subjects ?? BUILTIN_SUBJECTS) {
     await putItem(STORES.subjects, s);
   }
-  const kps = parsed.knowledgePoints?.length ? parsed.knowledgePoints : MATH_SUJIAO_KPS;
-  for (const kp of kps) {
-    await putItem(STORES.knowledgePoints, kp);
-  }
+  const kps = parsed.knowledgePoints?.length ? parsed.knowledgePoints : ALL_BUILTIN_KPS;
+  await putMany(STORES.knowledgePoints, kps);
 
   let mistakeCount = 0;
   for (const rec of parsed.mistakes ?? []) {

@@ -119,7 +119,7 @@ export const MATH_SUJIAO_XB1_SEEDS: KpSeed[] = [
       },
       {
         title: '阿波罗尼斯圆辨识法',
-        trigger: '动点 $P$ 满足 $|PA|=\\lambda |PB|$（$\lambda>0, \\lambda\\neq 1$）',
+        trigger: '动点 $P$ 满足 $|PA|=\\lambda |PB|$（$\\lambda>0, \\lambda\\neq 1$）',
         steps: [
           '平方化简即得标准圆方程（阿氏圆），立刻转化为圆上动点问题处理',
         ],
