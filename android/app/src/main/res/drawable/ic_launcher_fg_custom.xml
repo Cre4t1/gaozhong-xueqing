@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Frosted translucent glass card strictly inside 66dp safe zone (21..87) -->
+    <path
+        android:pathData="M37,25 L71,25 A12,12 0 0,1 83,37 L83,71 A12,12 0 0,1 71,83 L37,83 A12,12 0 0,1 25,71 L25,37 A12,12 0 0,1 37,25 Z"
+        android:fillColor="#26FFFFFF"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="1.8" />
+    <!-- Top specular rim line -->
+    <path
+        android:pathData="M37,26.8 L69,26.8"
+        android:strokeColor="#99FFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round" />
+    <!-- Crisp white Sigma (∑) mark centered -->
+    <path
+        android:pathData="M65.5,39.5 L42.5,39.5 L55.8,54 L42.5,68.5 L65.5,68.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Serif ticks on top and bottom bars of Sigma -->
+    <path
+        android:pathData="M65.5,39.5 L65.5,44.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M65.5,63.8 L65.5,68.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.6"
+        android:strokeLineCap="round" />
+    <!-- Accent teal mastery dot at top-right inside safe area -->
+    <path
+        android:pathData="M74.5,33.5 m-4.8,0 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0"
+        android:fillColor="#34D399"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.4" />
+</vector>

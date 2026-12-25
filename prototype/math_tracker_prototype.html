@@ -1,0 +1,1516 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>高中数学 · 家长学情追踪 APP（Material 3 + 液态玻璃版）</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* ====== 日光琉璃单主题（开灯拍题最清爽清晰） ====== */
+    .phone-theme-light {
+      --p-bg: #eef2fb;
+      --p-fg: #0f172a;
+      --p-muted: #52607a;
+      --p-accent: #2563eb;
+      --p-accent-2: #6366f1;
+      --p-accent-soft: rgba(37, 99, 235, 0.12);
+      --p-danger: #e11d48;
+      --p-danger-soft: rgba(225, 29, 72, 0.11);
+      --p-warn: #d97706;
+      --p-warn-soft: rgba(217, 119, 6, 0.12);
+      --p-ok: #059669;
+      --p-ok-soft: rgba(5, 150, 105, 0.12);
+
+      --glass-bg: rgba(255, 255, 255, 0.64);
+      --glass-strong: rgba(255, 255, 255, 0.80);
+      --glass-border: rgba(255, 255, 255, 0.88);
+      --glass-rim: inset 0 1px 1px rgba(255, 255, 255, 0.96), inset 0 -1px 1px rgba(15, 23, 42, 0.04);
+      --glass-shadow: 0 10px 28px -8px rgba(30, 58, 138, 0.14), 0 2px 6px rgba(15, 23, 42, 0.04);
+      --pill-shadow: 0 16px 36px -8px rgba(30, 58, 138, 0.24), 0 4px 12px rgba(15, 23, 42, 0.08);
+      --mesh-1: rgba(96, 165, 250, 0.42);
+      --mesh-2: rgba(167, 139, 250, 0.36);
+      --mesh-3: rgba(56, 189, 248, 0.32);
+      --sub-surface: rgba(255, 255, 255, 0.56);
+      --sub-border: rgba(148, 163, 184, 0.22);
+    }
+
+    /* 液态玻璃核心材质 */
+    .liquid-glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(22px) saturate(185%);
+      -webkit-backdrop-filter: blur(22px) saturate(185%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-rim), var(--glass-shadow);
+    }
+
+    .liquid-pill {
+      background: var(--glass-strong);
+      backdrop-filter: blur(28px) saturate(210%);
+      -webkit-backdrop-filter: blur(28px) saturate(210%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-rim), var(--pill-shadow);
+    }
+
+    .sub-glass {
+      background: var(--sub-surface);
+      border: 1px solid var(--sub-border);
+    }
+
+    /* 手机底层流动极光光晕，衬托液态玻璃通透折射感 */
+    .ambient-canvas {
+      background-color: var(--p-bg);
+      background-image:
+        radial-gradient(circle at 12% 10%, var(--mesh-1), transparent 48%),
+        radial-gradient(circle at 88% 22%, var(--mesh-2), transparent 50%),
+        radial-gradient(circle at 50% 92%, var(--mesh-3), transparent 52%);
+      color: var(--p-fg);
+      transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+    .formula-box {
+      font-family: "Cambria Math", "Times New Roman", Georgia, serif;
+      letter-spacing: 0.02em;
+    }
+
+    .phone-bezel {
+      box-shadow:
+        0 32px 70px -18px rgba(15, 23, 42, 0.38),
+        0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .m3-btn {
+      transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1), opacity 0.15s ease;
+    }
+    .m3-btn:active { transform: scale(0.96); }
+
+    .paper-sheet {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.18);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen p-3 sm:p-6">
+  <div class="max-w-5xl mx-auto flex flex-col lg:flex-row items-start justify-center gap-7">
+
+    <!-- 左侧：Android 手机高保真液态玻璃原型 -->
+    <div class="w-full max-w-[396px] mx-auto lg:mx-0 shrink-0">
+      <div id="phoneRoot" class="phone-theme-light phone-bezel ambient-canvas rounded-[40px] border-[7px] border-[#1e293b] overflow-hidden flex flex-col h-[786px] relative">
+
+        <!-- Android 状态栏 + 居中挖孔 -->
+        <div class="px-6 pt-3 pb-1.5 flex items-center justify-between text-xs font-medium select-none shrink-0" style="color: var(--p-muted)">
+          <span class="tabular-nums font-semibold" style="color: var(--p-fg)">21:45</span>
+          <div class="w-4 h-4 rounded-full bg-[#0f172a]/90 ring-2 ring-white/10"></div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full" style="background: var(--p-ok)"></span>
+            <span>离线</span>
+            <span class="tabular-nums">94%</span>
+          </div>
+        </div>
+
+        <!-- 顶部悬浮液态玻璃栏（Material 3 Expressive 大圆角 + 年级胶囊） -->
+        <header class="px-3.5 pt-1 pb-2 shrink-0 z-10">
+          <div class="liquid-glass rounded-[24px] px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-[14px] flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-sm"
+                   style="background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+                ∑
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-bold tracking-tight leading-tight truncate">高中数学</div>
+                <div id="gradeSubLabel" class="text-xs truncate mt-0.5" style="color: var(--p-muted)">苏教版(江苏) · 高二视野</div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <!-- 年级胶囊切换 -->
+              <div class="sub-glass flex items-center p-0.5 rounded-full text-xs">
+                <button onclick="setGrade(1)" id="gradeBtn-1" class="m3-btn px-2.5 py-1 rounded-full transition-all">高一</button>
+                <button onclick="setGrade(2)" id="gradeBtn-2" class="m3-btn px-2.5 py-1 rounded-full transition-all">高二</button>
+                <button onclick="setGrade(3)" id="gradeBtn-3" class="m3-btn px-2.5 py-1 rounded-full transition-all">高三</button>
+              </div>
+              <!-- 设置图标 -->
+              <button onclick="openSettings()" title="设置" class="m3-btn sub-glass w-8 h-8 rounded-full flex items-center justify-center" style="color: var(--p-fg)">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- 主内容滚动区（底部留白给悬浮液态玻璃胶囊栏） -->
+        <main id="mainContent" class="flex-1 overflow-y-auto no-scrollbar px-3.5 pt-1 pb-24 space-y-3.5"></main>
+
+        <!-- Material 3 Expressive 悬浮液态玻璃胶囊底部导航 -->
+        <div class="absolute bottom-3.5 left-3.5 right-3.5 z-20 pointer-events-none">
+          <nav class="liquid-pill rounded-full p-1.5 grid grid-cols-4 gap-1 pointer-events-auto select-none">
+            <button onclick="switchTab('dashboard')" id="nav-dashboard" class="m3-btn flex flex-col items-center justify-center py-1.5 rounded-full transition-all">
+              <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
+              </svg>
+              <span class="text-xs font-semibold">学情</span>
+            </button>
+            <button onclick="switchTab('graph')" id="nav-graph" class="m3-btn flex flex-col items-center justify-center py-1.5 rounded-full transition-all">
+              <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/>
+              </svg>
+              <span class="text-xs font-semibold">图谱</span>
+            </button>
+            <button onclick="switchTab('capture')" id="nav-capture" class="m3-btn flex flex-col items-center justify-center py-1.5 rounded-full transition-all">
+              <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/>
+              </svg>
+              <span class="text-xs font-semibold">拍错题</span>
+            </button>
+            <button onclick="switchTab('mistakes')" id="nav-mistakes" class="m3-btn flex flex-col items-center justify-center py-1.5 rounded-full transition-all">
+              <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5z"/>
+              </svg>
+              <span class="text-xs font-semibold">打印卷</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- 液态玻璃 BottomSheet 抽屉 -->
+        <div id="modalOverlay" class="hidden absolute inset-0 bg-black/40 backdrop-blur-sm z-30 flex items-end justify-center p-2.5">
+          <div class="liquid-pill w-full max-h-[84%] rounded-[30px] flex flex-col overflow-hidden">
+            <div class="pt-2.5 pb-1 flex justify-center shrink-0">
+              <div class="w-10 h-1 rounded-full opacity-30" style="background: var(--p-fg)"></div>
+            </div>
+            <div class="px-4 pb-2.5 flex items-center justify-between shrink-0 border-b" style="border-color: var(--sub-border)">
+              <h3 id="modalTitle" class="text-sm font-bold">详情</h3>
+              <button onclick="closeModal()" class="m3-btn sub-glass text-xs px-3 py-1 rounded-full font-medium" style="color: var(--p-muted)">关闭</button>
+            </div>
+            <div id="modalBody" class="p-4 overflow-y-auto no-scrollbar space-y-3 text-xs"></div>
+          </div>
+        </div>
+
+        <!-- 液态玻璃 Toast -->
+        <div id="toast" class="hidden absolute top-20 left-1/2 -translate-x-1/2 z-40 liquid-pill px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap"></div>
+      </div>
+    </div>
+
+    <!-- 右侧：改版亮点说明 -->
+    <aside class="w-full lg:flex-1 space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-3xl p-5 space-y-4">
+        <div>
+          <h1 class="text-base font-bold">家长零门槛版 · 周练/月考/期中期末组卷</h1>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">已去掉暗夜模式，专注日光琉璃清晰阅读，并重构归档与组卷逻辑</p>
+        </div>
+
+        <div class="grid sm:grid-cols-2 gap-3 text-xs">
+          <div class="p-3.5 rounded-2xl bg-[var(--background)] border border-[var(--border)] space-y-1">
+            <div class="font-semibold">1. 周练 / 月考 / 期中(期末)</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              贴合学校真实考试节奏。系统按<strong>选择 → 填空 → 判断 → 解答计算</strong>自动配比并穿插打散知识点，不足题型自动补齐。
+            </p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-[var(--background)] border border-[var(--border)] space-y-1">
+            <div class="font-semibold">2. 4 池活水错题柜（永不积压）</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              抛弃按月按周目录。按进度自动流转：<strong>新拍待打 → 待批改卷 → 老大难 / 已消灭</strong>。按题型过滤，家长零数学门槛。
+            </p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-[var(--background)] border border-[var(--border)] space-y-1">
+            <div class="font-semibold">3. 2 秒勾错销账 + 家长核对页</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              打印即生成同名「待批改卷」（批完即清空，没写可作废退回）。核对页标清 <strong>AI参考 / 标准答案</strong>，默认全对只需点错题。
+            </p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-[var(--background)] border border-[var(--border)] space-y-1">
+            <div class="font-semibold">4. 专注日光琉璃单主题</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              开灯拍题场景不需要暗夜模式。全界面保持高通透液态玻璃与 Material 3 Expressive 悬浮药丸设计，清爽不累眼。
+            </p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const KNOWLEDGE_POINTS = [
+      {
+        id: 'kp_ineq_basic',
+        name: '基本不等式与最值求法',
+        grade: 1,
+        chapter: '必修一 · 第二章 不等式',
+        logicTrack: '函数与不等式主线',
+        logicOrder: 1,
+        prereq: [],
+        mistakes: 4,
+        relapses: 2,
+        formulas: [
+          'a + b ≥ 2√(ab)   (a > 0, b > 0，当且仅当 a = b 取等)',
+          'ab ≤ ((a + b) / 2)²'
+        ],
+        methods: [
+          '“一正二定三相等”三步核验法',
+          '“1的代换”拼凑定值（常用于分式和求最值）',
+          '配凑法 / 消元转化为对勾函数'
+        ],
+        pitfalls: '忘记检验“取等条件”是否落在题目给定的定义域内。'
+      },
+      {
+        id: 'kp_func_mono',
+        name: '函数单调性与奇偶性综合',
+        grade: 1,
+        chapter: '必修一 · 第三章 函数的概念与性质',
+        logicTrack: '函数与不等式主线',
+        logicOrder: 2,
+        prereq: ['kp_ineq_basic'],
+        mistakes: 3,
+        relapses: 1,
+        formulas: [
+          '奇函数：f(-x) = -f(x)（若 0∈D 则 f(0)=0）',
+          '偶函数：f(-x) = f(x) = f(|x|)'
+        ],
+        methods: [
+          '利用奇偶性把不等式 f(A) > f(B) 剥离外层 f',
+          '对称中心/对称轴转化为抽象函数周期性'
+        ],
+        pitfalls: '剥离外层函数 f 时漏掉“定义域优先”限制。'
+      },
+      {
+        id: 'kp_trig_law',
+        name: '正余弦定理解三角形',
+        grade: 1,
+        chapter: '必修二 · 第六章 平面向量及其应用',
+        logicTrack: '三角与几何主线',
+        logicOrder: 1,
+        prereq: [],
+        mistakes: 2,
+        relapses: 0,
+        formulas: [
+          'a / sinA = b / sinB = c / sinC = 2R',
+          'cosA = (b² + c² - a²) / (2bc)',
+          'S△ = ½ ab·sinC'
+        ],
+        methods: [
+          '边角互化：齐次式直接用正弦定理替换',
+          '求周长/面积范围：余弦定理 + 基本不等式'
+        ],
+        pitfalls: '已知两边和其中一边对角（SSA）时忘记判断两解。'
+      },
+      {
+        id: 'kp_solid_vec',
+        name: '空间向量求二面角与线面角',
+        grade: 2,
+        chapter: '选必一 · 第一章 空间向量与立体几何',
+        logicTrack: '三角与几何主线',
+        logicOrder: 2,
+        prereq: ['kp_trig_law'],
+        mistakes: 3,
+        relapses: 1,
+        formulas: [
+          '线面角：sinθ = |a·n| / (|a||n|)',
+          '二面角：|cosφ| = |n₁·n₂| / (|n₁||n₂|)'
+        ],
+        methods: [
+          '找三条两两垂直线建系（缺线先作面面垂直辅助线）',
+          '法向量令某坐标为非零常数避开分数'
+        ],
+        pitfalls: '线面角公式误写成 cosθ；二面角未结合图形判锐钝。'
+      },
+      {
+        id: 'kp_conic_chord',
+        name: '圆锥曲线韦达定理与弦长面积',
+        grade: 2,
+        chapter: '选必一 · 第三章 圆锥曲线的方程',
+        logicTrack: '解析几何主线',
+        logicOrder: 1,
+        prereq: ['kp_ineq_basic'],
+        mistakes: 5,
+        relapses: 3,
+        formulas: [
+          '弦长 |AB| = √(1 + k²) · √((x₁+x₂)² - 4x₁x₂)',
+          '点到直线距离 d = |Ax₀ + By₀ + C| / √(A² + B²)'
+        ],
+        methods: [
+          '设而不求：直线反设 x = my + t 避免讨论斜率不存在',
+          '联立后先写 Δ > 0，再整体代入韦达定理'
+        ],
+        pitfalls: '漏讨论斜率不存在，或未验证判别式 Δ > 0。'
+      },
+      {
+        id: 'kp_deriv_ext',
+        name: '导数研究函数极值与含参讨论',
+        grade: 2,
+        chapter: '选必二 · 第五章 一元函数的导数',
+        logicTrack: '函数与不等式主线',
+        logicOrder: 3,
+        prereq: ['kp_func_mono', 'kp_ineq_basic'],
+        mistakes: 6,
+        relapses: 3,
+        formulas: [
+          '(f(x)·g(x))′ = f′g + fg′',
+          '(ln x)′ = 1/x，(eˣ)′ = eˣ'
+        ],
+        methods: [
+          '含参讨论顺序：定义域 → 分子最高次系数 → 两根与端点比较',
+          '恒成立问题优先尝试“参变分离”转化为最值'
+        ],
+        pitfalls: '导数为 0 直接当极值点（未验证两侧变号）。'
+      },
+      {
+        id: 'kp_g3_prob',
+        name: '概率统计与超几何/二项分布综合',
+        grade: 3,
+        chapter: '高三总复习 · 概率与统计专题',
+        logicTrack: '概率统计主线',
+        logicOrder: 1,
+        prereq: [],
+        mistakes: 2,
+        relapses: 1,
+        formulas: [
+          'E(X) = np,  D(X) = np(1 - p)   (二项分布)',
+          'P(B|A) = P(AB) / P(A)'
+        ],
+        methods: [
+          '区分有放回（二项分布）与无放回（超几何分布）',
+          '复杂事件优先用全概率公式拆解样本空间'
+        ],
+        pitfalls: '把不放回抽样误套二项分布期望方差公式。'
+      }
+    ];
+
+    const QTYPE_META = {
+      choice: { label: '选择题', section: '一、选择题', order: 1 },
+      fill:   { label: '填空题', section: '二、填空题', order: 2 },
+      judge:  { label: '判断题', section: '三、判断题', order: 3 },
+      solve:  { label: '解答计算', section: '四、解答与计算题', order: 4 }
+    };
+
+    let MISTAKES = [
+      {
+        id: 'm1', grade: 2, qType: 'solve', batch: '12月月考', date: '7天前',
+        dueReview: true, reviewed: false, printedRecently: false,
+        kpIds: ['kp_deriv_ext', 'kp_func_mono'], relapseCount: 3, thumb: '函数极值大题',
+        stem: '已知函数 f(x) = eˣ - ax - 1 (a ∈ R)。(1) 讨论 f(x) 的单调性；(2) 若 x ≥ 0 时，f(x) ≥ 0 恒成立，求实数 a 的取值范围。',
+        answerKey: '(1) a≤0 时在 R 上递增；a>0 时在 (-∞, lna) 减、(lna, +∞) 增；(2) a ≤ 1'
+      },
+      {
+        id: 'm2', grade: 2, qType: 'solve', batch: '12月月考', date: '4天前',
+        dueReview: true, reviewed: false, printedRecently: false,
+        kpIds: ['kp_conic_chord'], relapseCount: 3, thumb: '椭圆弦长配图',
+        stem: '已知椭圆 C: x²/4 + y²/3 = 1，过右焦点 F 作斜率为 k 的直线交椭圆于 A、B 两点，若 |AB| = 24/7，求直线 AB 的方程。',
+        answerKey: 'x - y - 1 = 0 或 x + y - 1 = 0（关键：反设 x = my + 1）'
+      },
+      {
+        id: 'm3', grade: 1, qType: 'fill', batch: '12月 第3周', date: '3天前',
+        dueReview: true, reviewed: false, printedRecently: false,
+        kpIds: ['kp_ineq_basic'], relapseCount: 2, thumb: '分式最值填空',
+        stem: '已知正实数 x, y 满足 2x + y = 1，则 1/x + 2/y 的最小值为 ______。',
+        answerKey: '8（当且仅当 x=1/4, y=1/2 取等）'
+      },
+      {
+        id: 'm4', grade: 2, qType: 'solve', batch: '12月 第3周', date: '10天前',
+        dueReview: false, reviewed: false, printedRecently: false,
+        kpIds: ['kp_solid_vec'], relapseCount: 1, thumb: '直三棱柱立体图',
+        stem: '在直三棱柱 ABC-A₁B₁C₁ 中，AC ⊥ BC，AC = BC = AA₁ = 2，求平面 A₁BC 与平面 ABC 所成锐二面角的余弦值。',
+        answerKey: '√2 / 2（法向量 n₁=(0,0,1), n₂=(1,0,1)）'
+      },
+      {
+        id: 'm5', grade: 1, qType: 'choice', batch: '11月期中', date: '12天前',
+        dueReview: false, reviewed: true, printedRecently: false,
+        kpIds: ['kp_trig_law'], relapseCount: 0, thumb: '解三角形选择',
+        stem: '在 △ABC 中，a = 2，b = 2√3，A = 30°，则角 B 等于 (  )  A. 60°  B. 120°  C. 60°或120°  D. 30°',
+        answerKey: '选 C（b > a 有两解）'
+      },
+      {
+        id: 'm6', grade: 1, qType: 'choice', batch: '12月 第3周', date: '6天前',
+        dueReview: true, reviewed: false, printedRecently: false,
+        kpIds: ['kp_func_mono'], relapseCount: 2, thumb: '奇函数不等式',
+        stem: '已知定义在 R 上的奇函数 f(x) 在 [0, +∞) 上单调递增，若 f(2a - 1) + f(a - 5) > 0，则实数 a 的取值范围是 (  )  A. (2, +∞)  B. (-∞, 2)  C. (3, +∞)  D. (1, 2)',
+        answerKey: '选 A（转化为 2a-1 > 5-a）'
+      },
+      {
+        id: 'm7', grade: 2, qType: 'fill', batch: '12月月考', date: '2天前',
+        dueReview: false, reviewed: false, printedRecently: true,
+        kpIds: ['kp_deriv_ext'], relapseCount: 3, thumb: '双极值点填空',
+        stem: '已知函数 f(x) = x·lnx - ax² 有两个极值点，则实数 a 的取值范围是 ______。',
+        answerKey: '(0, 1/(2e))'
+      },
+      {
+        id: 'm8', grade: 2, qType: 'choice', batch: '12月月考', date: '8天前',
+        dueReview: true, reviewed: false, printedRecently: false,
+        kpIds: ['kp_conic_chord'], relapseCount: 2, thumb: '抛物线焦半径',
+        stem: '已知抛物线 y² = 4x 的焦点为 F，过 F 的直线交抛物线于 A、B 两点，若 |AF| = 3|BF|，则直线 AB 的斜率为 (  )  A. ±1  B. ±√2  C. ±√3  D. ±2',
+        answerKey: '选 C（利用焦半径性质或二级结论）'
+      },
+      {
+        id: 'm9', grade: 1, qType: 'judge', batch: '11月期中', date: '15天前',
+        dueReview: false, reviewed: false, printedRecently: false,
+        kpIds: ['kp_ineq_basic'], relapseCount: 2, thumb: '不等式取等判断',
+        stem: '判断正误：对于任意实数 x > 0，函数 y = x + 4/x + 1 在 x = 2 时取得最小值 5，同理当 x ∈ (0, 1] 时最小值也为 5。（  ）',
+        answerKey: '错误（✕，x=2 不在定义域 (0,1] 内）'
+      },
+      {
+        id: 'm10', grade: 1, qType: 'judge', batch: '11月期中', date: '18天前',
+        dueReview: false, reviewed: true, printedRecently: false,
+        kpIds: ['kp_func_mono'], relapseCount: 0, thumb: '奇偶性定义判断',
+        stem: '判断正误：若函数 f(x) 满足 f(-x) = -f(x)，则必然有 f(0) = 0 成立。（  ）',
+        answerKey: '错误（✕，必须先保证 0 在定义域内）'
+      },
+      {
+        id: 'm11', grade: 3, qType: 'solve', batch: '12月月考', date: '5天前',
+        dueReview: true, reviewed: false, printedRecently: false,
+        kpIds: ['kp_g3_prob'], relapseCount: 1, thumb: '摸球概率大题',
+        stem: '袋中有 6 个白球和 4 个红球，不放回地依次摸出 3 个球，求摸出红球个数 X 的分布列与数学期望。',
+        answerKey: '超几何分布，E(X) = 3 × (4/10) = 1.2'
+      }
+    ];
+
+    // 待批改的纸质卷（批完即清空，超过14天或手动点“作废退回”则自动释放回题池）
+    let PENDING_PAPERS = [
+      {
+        id: 'paper_demo_1',
+        title: '12月22日 周练卷',
+        grade: 2,
+        createdAt: '2天前打印',
+        itemIds: ['m6', 'm3', 'm9', 'm1']
+      }
+    ];
+
+    let state = {
+      grade: 2,
+      tab: 'dashboard',
+      graphView: 'logic',
+      paperMode: 'weekly', // 'weekly' | 'monthly' | 'term'
+      skipRecentPrint: true,
+      includeAnswerSheet: true,
+      draftPaperIds: [],
+      archivePool: 'pending_papers', // 'new' | 'pending_papers' | 'stubborn' | 'done'
+      archiveQType: 'all', // 'all' | 'choice' | 'fill' | 'judge' | 'solve'
+      showDoneList: false,
+      gradingPaperId: null,
+      gradingWrongIds: new Set(),
+      captureStep: 'ready',
+      captureBleached: true,
+      captureAnswer: '3 + 2√2（1的代换展开）',
+      captureAnswerManual: false
+    };
+
+    const getKpById = id => KNOWLEDGE_POINTS.find(k => k.id === id);
+    const getVisibleKps = () => KNOWLEDGE_POINTS.filter(k => k.grade <= state.grade);
+    const getVisibleMistakes = () => MISTAKES.filter(m => m.grade <= state.grade);
+
+    function getHeatStyle(kp) {
+      const score = kp.mistakes + kp.relapses * 2;
+      if (score >= 7) return { bg: 'var(--p-danger-soft)', fg: 'var(--p-danger)', dot: 'var(--p-danger)', label: '高频薄弱' };
+      if (score >= 4) return { bg: 'var(--p-warn-soft)', fg: 'var(--p-warn)', dot: 'var(--p-warn)', label: '需巩固' };
+      return { bg: 'var(--p-ok-soft)', fg: 'var(--p-ok)', dot: 'var(--p-ok)', label: '较稳' };
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._t);
+      window._t = setTimeout(() => el.classList.add('hidden'), 2000);
+    }
+
+    function setGrade(g) {
+      state.grade = g;
+      const labels = {
+        1: '苏教版(江苏) · 高一（必修1/2）',
+        2: '苏教版(江苏) · 高二（选必1/2）',
+        3: '苏教版(江苏) · 高三全册总复习'
+      };
+      document.getElementById('gradeSubLabel').textContent = labels[g];
+      [1, 2, 3].forEach(i => {
+        const btn = document.getElementById('gradeBtn-' + i);
+        if (i === g) {
+          btn.style.background = 'var(--p-accent)';
+          btn.style.color = '#ffffff';
+          btn.classList.add('font-semibold', 'shadow-sm');
+        } else {
+          btn.style.background = 'transparent';
+          btn.style.color = 'var(--p-muted)';
+          btn.classList.remove('font-semibold', 'shadow-sm');
+        }
+      });
+      state.draftPaperIds = [];
+      render();
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      ['dashboard', 'graph', 'capture', 'mistakes'].forEach(t => {
+        const btn = document.getElementById('nav-' + t);
+        if (t === tab) {
+          btn.style.background = 'var(--p-accent-soft)';
+          btn.style.color = 'var(--p-accent)';
+        } else {
+          btn.style.background = 'transparent';
+          btn.style.color = 'var(--p-muted)';
+        }
+      });
+      render();
+    }
+
+    // ====== 1. 学情总览 ======
+    function renderDashboard() {
+      const kps = getVisibleKps();
+      const mistakes = getVisibleMistakes();
+      const dueList = mistakes.filter(m => m.dueReview && !m.reviewed);
+      const sortedWeak = [...kps].sort((a, b) => (b.mistakes + b.relapses * 2) - (a.mistakes + a.relapses * 2)).slice(0, 4);
+
+      return `
+        <!-- 顶部三格液态玻璃数据卡 -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="liquid-glass rounded-[22px] p-3 text-center">
+            <div class="text-xl font-extrabold tabular-nums tracking-tight">${mistakes.length}</div>
+            <div class="text-xs mt-0.5" style="color: var(--p-muted)">已录错题</div>
+          </div>
+          <div class="liquid-glass rounded-[22px] p-3 text-center">
+            <div class="text-xl font-extrabold tabular-nums tracking-tight" style="color: var(--p-danger)">${kps.filter(k => k.relapses >= 2).length}</div>
+            <div class="text-xs mt-0.5" style="color: var(--p-muted)">反复出错</div>
+          </div>
+          <div class="liquid-glass rounded-[22px] p-3 text-center">
+            <div class="text-xl font-extrabold tabular-nums tracking-tight" style="color: var(--p-warn)">${dueList.length}</div>
+            <div class="text-xs mt-0.5" style="color: var(--p-muted)">待纸面复盘</div>
+          </div>
+        </div>
+
+        <!-- 客观薄弱榜 -->
+        <section class="liquid-glass rounded-[26px] p-4 space-y-3">
+          <div class="flex items-end justify-between">
+            <div>
+              <h2 class="text-sm font-bold tracking-tight">薄弱知识点排行</h2>
+              <p class="text-xs mt-0.5" style="color: var(--p-muted)">按客观拍错次数 + 复发权重排序</p>
+            </div>
+            <button onclick="switchTab('graph')" class="text-xs font-semibold" style="color: var(--p-accent)">全图谱 →</button>
+          </div>
+          <div class="space-y-2">
+            ${sortedWeak.map((kp, i) => {
+              const hs = getHeatStyle(kp);
+              const pct = Math.min(100, (kp.mistakes + kp.relapses * 2) * 8.5);
+              return `
+                <button onclick="openKpDetail('${kp.id}')" class="m3-btn sub-glass w-full text-left p-3 rounded-[18px] space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold truncate">${i + 1}. ${kp.name}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full font-semibold shrink-0" style="background:${hs.bg}; color:${hs.fg}">
+                      错${kp.mistakes}${kp.relapses > 0 ? ` · 复发${kp.relapses}` : ''}
+                    </span>
+                  </div>
+                  <div class="w-full h-1.5 rounded-full overflow-hidden" style="background: var(--sub-border)">
+                    <div class="h-full rounded-full transition-all" style="width:${pct}%; background:${hs.dot}"></div>
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </section>
+
+        <!-- 延迟纸面复盘提醒 -->
+        <section class="liquid-glass rounded-[26px] p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold tracking-tight">到期纸面复盘</h2>
+              <p class="text-xs mt-0.5" style="color: var(--p-muted)">纸上独立做对再销账</p>
+            </div>
+            <button onclick="openPrintPreview()" class="m3-btn text-xs px-3 py-1.5 rounded-full font-semibold" style="background: var(--p-accent-soft); color: var(--p-accent)">
+              生成复盘卷
+            </button>
+          </div>
+          ${dueList.length === 0 ? `
+            <div class="sub-glass p-3.5 rounded-[18px] text-xs text-center" style="color: var(--p-muted)">
+              当前年级到期错题已全部纸面销账
+            </div>
+          ` : `
+            <div class="space-y-2.5">
+              ${dueList.map(m => {
+                const kpNames = m.kpIds.map(id => getKpById(id)?.name).filter(Boolean).join(' · ');
+                return `
+                  <div class="sub-glass p-3 rounded-[18px] space-y-2">
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                      <span class="font-semibold truncate">${kpNames}</span>
+                      <span class="shrink-0 font-medium" style="color: var(--p-warn)">${m.date}</span>
+                    </div>
+                    <p class="text-xs leading-relaxed line-clamp-2 formula-box" style="color: var(--p-muted)">${m.stem}</p>
+                    <div class="flex justify-end pt-0.5">
+                      <button onclick="markReviewed('${m.id}')" class="m3-btn text-xs px-3.5 py-1.5 rounded-full font-semibold text-white shadow-sm"
+                              style="background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+                        纸面已做对 · 销账
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </section>
+
+        <!-- 高频出错公式 -->
+        <section class="liquid-glass rounded-[26px] p-4 space-y-2.5">
+          <h2 class="text-sm font-bold tracking-tight">近期高频出错公式</h2>
+          <div class="space-y-2">
+            ${sortedWeak.slice(0, 2).map(kp => `
+              <button onclick="openKpDetail('${kp.id}')" class="m3-btn sub-glass w-full text-left p-3 rounded-[18px] space-y-1">
+                <div class="text-xs font-medium" style="color: var(--p-muted)">${kp.name}</div>
+                <div class="formula-box text-xs font-semibold">${kp.formulas[0]}</div>
+              </button>
+            `).join('')}
+          </div>
+        </section>
+      `;
+    }
+
+    // ====== 2. 双视图知识图谱 ======
+    function renderGraph() {
+      const kps = getVisibleKps();
+      const hiddenCount = KNOWLEDGE_POINTS.length - kps.length;
+
+      let bodyHtml = '';
+      if (state.graphView === 'logic') {
+        const tracks = {};
+        kps.forEach(k => {
+          if (!tracks[k.logicTrack]) tracks[k.logicTrack] = [];
+          tracks[k.logicTrack].push(k);
+        });
+        bodyHtml = Object.entries(tracks).map(([trackName, items]) => {
+          items.sort((a, b) => a.logicOrder - b.logicOrder);
+          return `
+            <div class="liquid-glass rounded-[26px] p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold" style="color: var(--p-accent)">${trackName}</span>
+                <span class="text-xs" style="color: var(--p-muted)">${items.length} 节点</span>
+              </div>
+              <div class="relative pl-4 space-y-2.5 border-l-2 ml-1.5" style="border-color: var(--sub-border)">
+                ${items.map(kp => {
+                  const hs = getHeatStyle(kp);
+                  const prereqs = kp.prereq.map(pid => getKpById(pid)?.name).filter(Boolean);
+                  return `
+                    <button onclick="openKpDetail('${kp.id}')" class="m3-btn sub-glass w-full text-left relative p-3 rounded-[18px]">
+                      <span class="w-3 h-3 rounded-full absolute -left-[23px] top-3.5 ring-4 ring-white/25" style="background:${hs.dot}"></span>
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold">${kp.name}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full font-semibold shrink-0" style="background:${hs.bg}; color:${hs.fg}">错${kp.mistakes}</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs" style="color: var(--p-muted)">
+                        <span class="px-2 py-0.5 rounded-full sub-glass font-medium">高${kp.grade === 1 ? '一' : kp.grade === 2 ? '二' : '三'}</span>
+                        <span>${prereqs.length ? '前置：' + prereqs.join('、') : '知识起点'}</span>
+                      </div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        const chapters = {};
+        kps.forEach(k => {
+          if (!chapters[k.chapter]) chapters[k.chapter] = [];
+          chapters[k.chapter].push(k);
+        });
+        bodyHtml = Object.entries(chapters).map(([chap, items]) => `
+          <div class="liquid-glass rounded-[26px] p-4 space-y-2.5">
+            <div class="text-xs font-bold" style="color: var(--p-muted)">${chap}</div>
+            <div class="space-y-2">
+              ${items.map(kp => {
+                const hs = getHeatStyle(kp);
+                return `
+                  <button onclick="openKpDetail('${kp.id}')" class="m3-btn sub-glass w-full text-left p-3 rounded-[18px] flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold truncate">${kp.name}</div>
+                      <div class="text-xs truncate mt-0.5" style="color: var(--p-muted)">${kp.formulas.length} 条公式 · ${kp.methods.length} 种解题方法</div>
+                    </div>
+                    <span class="text-xs px-2.5 py-0.5 rounded-full font-semibold shrink-0" style="background:${hs.bg}; color:${hs.fg}">${hs.label}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('');
+      }
+
+      return `
+        <div class="liquid-glass rounded-full p-1 grid grid-cols-2 gap-1 text-xs">
+          <button onclick="setGraphView('logic')" class="m3-btn py-2 rounded-full font-semibold transition-all"
+                  style="${state.graphView === 'logic' ? 'background:var(--p-accent);color:#fff' : 'color:var(--p-muted)'}">
+            逻辑脉络视图
+          </button>
+          <button onclick="setGraphView('chapter')" class="m3-btn py-2 rounded-full font-semibold transition-all"
+                  style="${state.graphView === 'chapter' ? 'background:var(--p-accent);color:#fff' : 'color:var(--p-muted)'}">
+            教材章节视图
+          </button>
+        </div>
+
+        ${bodyHtml}
+
+        ${hiddenCount > 0 ? `
+          <div class="sub-glass rounded-2xl p-3 text-center text-xs" style="color: var(--p-muted)">
+            已按当前年级隐藏 ${hiddenCount} 个后续年级节点（切到高${state.grade + 1}可查看）
+          </div>
+        ` : ''}
+      `;
+    }
+
+    function setGraphView(v) { state.graphView = v; render(); }
+
+    // ====== 3. 拍错题（无错因，极简直达入库） ======
+    function renderCapture() {
+      if (state.captureStep === 'ready') {
+        return `
+          <div class="liquid-glass rounded-[28px] p-4 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold">拍照录入错题</h2>
+              <span class="text-xs px-2.5 py-0.5 rounded-full font-medium" style="background:var(--p-accent-soft);color:var(--p-accent)">高${state.grade === 1 ? '一' : state.grade === 2 ? '二' : '三'}数学</span>
+            </div>
+
+            <div class="rounded-[20px] border-2 border-dashed p-3.5 space-y-2.5" style="border-color: var(--p-accent); background: var(--sub-surface)">
+              <div class="flex justify-between text-xs" style="color: var(--p-muted)">
+                <span>试卷原图（含黑笔手写草稿）</span>
+                <span class="font-semibold" style="color: var(--p-accent)">已框选</span>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-[#e2e8f0] text-[#0f172a] text-xs space-y-1.5">
+                <div class="leading-relaxed font-medium">18. (12分) 已知正实数 a, b 满足 a + 2b = 1，求 1/a + 1/b 的最小值。</div>
+                <div class="italic text-[#475569] line-through">解：a = 1 - 2b，代入算不出来... 设 a=b=1/3?</div>
+                <div class="text-right text-[#e11d48] font-bold">✕ 扣12分</div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <button onclick="runMockAi()" class="m3-btn py-3 rounded-full text-white font-semibold shadow-md"
+                      style="background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+                拍照 · AI定考点
+              </button>
+              <button onclick="runMockAi()" class="m3-btn sub-glass py-3 rounded-full font-semibold">
+                从相册选图
+              </button>
+            </div>
+            <p class="text-xs leading-relaxed" style="color: var(--p-muted)">
+              单次多模态 API 请求完成：自动过滤黑笔草稿还原高清印刷体 + 映射本地知识点与公式。
+            </p>
+          </div>
+        `;
+      }
+
+      if (state.captureStep === 'loading') {
+        return `
+          <div class="liquid-glass rounded-[28px] p-10 text-center space-y-3">
+            <div class="w-10 h-10 mx-auto rounded-full border-[3px] border-t-transparent animate-spin" style="border-color: var(--p-accent); border-top-color: transparent"></div>
+            <div class="text-sm font-bold">多模态大模型分析中...</div>
+            <div class="text-xs space-y-1" style="color: var(--p-muted)">
+              <div>正在去除黑笔草稿、重排标准公式</div>
+              <div>正在匹配本地数学知识图谱节点</div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="liquid-glass rounded-[28px] p-4 space-y-3.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold" style="color: var(--p-ok)">识别完成 · 2.1s</span>
+            <button onclick="resetCapture()" class="text-xs font-medium" style="color: var(--p-muted)">重新拍</button>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs" style="color: var(--p-muted)">
+              <span>已去手写 · 印刷体题干</span>
+              <span style="color: var(--p-accent)">可点击微调</span>
+            </div>
+            <div contenteditable="true" class="sub-glass p-3 rounded-[18px] text-xs leading-relaxed formula-box font-medium">
+              已知正实数 a, b 满足 a + 2b = 1，求 1/a + 1/b 的最小值。
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-xs" style="color: var(--p-muted)">自动识别题型 & 映射本地知识点</div>
+            <div class="flex flex-wrap gap-1.5">
+              <span class="text-xs px-2.5 py-1 rounded-full font-semibold" style="background:var(--p-accent-soft); color:var(--p-accent)">解答计算题</span>
+              <span class="text-xs px-2.5 py-1 rounded-full font-semibold" style="background:var(--p-danger-soft); color:var(--p-danger)">基本不等式与最值求法</span>
+              <span class="text-xs px-2.5 py-1 rounded-full sub-glass font-medium">1的代换</span>
+            </div>
+            <div class="sub-glass p-2.5 rounded-[16px] formula-box text-xs">
+              a + b ≥ 2√(ab)（一正二定三相等）
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span style="color: var(--p-muted)">核对用参考答案（手头有答案可随手改）</span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                    style="${state.captureAnswerManual ? 'background:var(--p-ok-soft);color:var(--p-ok)' : 'background:var(--p-accent-soft);color:var(--p-accent)'}">
+                ${state.captureAnswerManual ? '标准答案' : 'AI参考'}
+              </span>
+            </div>
+            <input type="text" value="${state.captureAnswer}" oninput="onCaptureAnswerInput(this.value)"
+                   class="sub-glass w-full px-3 py-2 rounded-[16px] text-xs formula-box" />
+          </div>
+
+          <div class="sub-glass p-3 rounded-[18px] space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold">配图离线漂白预览</span>
+              <button onclick="toggleBleach()" class="font-semibold" style="color: var(--p-accent)">
+                ${state.captureBleached ? '对比原图' : '一键扫描漂白'}
+              </button>
+            </div>
+            <div class="h-14 rounded-xl flex items-center justify-center text-xs transition-all ${state.captureBleached ? 'bg-white text-slate-900 border border-slate-200 font-semibold' : 'bg-slate-300 text-slate-600'}">
+              ${state.captureBleached ? '纯白底高清扫描件（打印清晰省墨）' : '发灰带阴影的原始手机照片'}
+            </div>
+          </div>
+
+          <button onclick="saveCapturedMistake()" class="m3-btn w-full py-3 rounded-full text-white text-xs font-bold shadow-md"
+                  style="background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+            一键存入本地错题本
+          </button>
+        </div>
+      `;
+    }
+
+    function runMockAi() {
+      state.captureStep = 'loading';
+      render();
+      setTimeout(() => { state.captureStep = 'done'; render(); }, 850);
+    }
+    function resetCapture() { state.captureStep = 'ready'; render(); }
+    function toggleBleach() { state.captureBleached = !state.captureBleached; render(); }
+
+    function onCaptureAnswerInput(val) {
+      state.captureAnswer = val;
+      state.captureAnswerManual = true;
+    }
+
+    function saveCapturedMistake() {
+      const newId = 'm_' + Date.now();
+      MISTAKES.unshift({
+        id: newId,
+        grade: state.grade,
+        qType: 'solve',
+        batch: '新拍',
+        date: '刚刚',
+        dueReview: false,
+        reviewed: false,
+        printedRecently: false,
+        kpIds: ['kp_ineq_basic'],
+        relapseCount: 1,
+        thumb: '新拍分式最值',
+        stem: '已知正实数 a, b 满足 a + 2b = 1，求 1/a + 1/b 的最小值。',
+        answerKey: state.captureAnswer || '3 + 2√2',
+        answerSource: state.captureAnswerManual ? 'manual' : 'ai'
+      });
+      const kp = getKpById('kp_ineq_basic');
+      if (kp) { kp.mistakes += 1; }
+      state.draftPaperIds = [];
+      state.captureStep = 'ready';
+      state.captureAnswerManual = false;
+      state.captureAnswer = '3 + 2√2（1的代换展开）';
+      showToast('已入「新拍待打」池并更新薄弱统计');
+      switchTab('mistakes');
+    }
+
+    // ====== 4. 学校节奏【周练 / 月考 / 期中期末】分题型智能组卷 ======
+    const PAPER_PRESETS = {
+      weekly:  { name: '周练', sub: '20~30分钟 · 约6题', target: 6,  quotas: { choice: 2, fill: 1, judge: 1, solve: 2 } },
+      monthly: { name: '月考', sub: '45~60分钟 · 约10题', target: 10, quotas: { choice: 4, fill: 2, judge: 1, solve: 3 } },
+      term:    { name: '期中/期末', sub: '全学期拉网 · 约15题', target: 15, quotas: { choice: 6, fill: 3, judge: 2, solve: 4 } }
+    };
+
+    function buildSmartPaper(silent, skipRender) {
+      const preset = PAPER_PRESETS[state.paperMode];
+      let pool = getVisibleMistakes().filter(m => !m.reviewed);
+      if (state.skipRecentPrint) {
+        const fresh = pool.filter(m => !m.printedRecently);
+        if (fresh.length >= 2) pool = fresh;
+      }
+
+      const scored = pool.map(m => {
+        let score = m.relapseCount * 2 + (m.dueReview ? 4 : 0);
+        if (state.paperMode === 'weekly') score += (m.dueReview ? 5 : 0);
+        if (state.paperMode === 'monthly') score += (m.relapseCount >= 2 ? 4 : 1);
+        return { m, score: score + Math.random() * 1.1 };
+      }).sort((a, b) => b.score - a.score);
+
+      const picked = [];
+      const usedKpCount = {};
+      const typeCount = { choice: 0, fill: 0, judge: 0, solve: 0 };
+      const target = Math.min(preset.target, scored.length);
+
+      // 第一轮：按题型配额 + 考点不扎堆选拔
+      for (const item of scored) {
+        if (picked.length >= target) break;
+        const t = item.m.qType;
+        const mainKp = item.m.kpIds[0];
+        if (typeCount[t] < preset.quotas[t] && !usedKpCount[mainKp]) {
+          picked.push(item.m);
+          typeCount[t]++;
+          usedKpCount[mainKp] = 1;
+        }
+      }
+      // 第二轮：某题型不够时自动用剩余待消灭错题补齐
+      for (const item of scored) {
+        if (picked.length >= target) break;
+        if (!picked.includes(item.m)) {
+          picked.push(item.m);
+          typeCount[item.m.qType]++;
+        }
+      }
+
+      // 像真实试卷一样按：选择 → 填空 → 判断 → 解答计算 排序
+      picked.sort((a, b) => QTYPE_META[a.qType].order - QTYPE_META[b.qType].order);
+
+      state.draftPaperIds = picked.map(x => x.id);
+      if (!silent) showToast(`已生成【${preset.name}】${picked.length} 题，已按选/填/判/解排好序`);
+      if (!skipRender) render();
+    }
+
+    function swapOneQuestion(idx) {
+      const currentIds = new Set(state.draftPaperIds);
+      const oldItem = MISTAKES.find(m => m.id === state.draftPaperIds[idx]);
+      let candidates = getVisibleMistakes().filter(m => !currentIds.has(m.id) && !m.reviewed);
+      if (state.skipRecentPrint) {
+        const fresh = candidates.filter(m => !m.printedRecently);
+        if (fresh.length > 0) candidates = fresh;
+      }
+      if (candidates.length === 0) {
+        showToast('当前待消灭池里暂无其他可替换题');
+        return;
+      }
+      const sameType = candidates.filter(c => c.qType === oldItem?.qType);
+      const pickPool = sameType.length ? sameType : candidates;
+      const replacement = pickPool[Math.floor(Math.random() * pickPool.length)];
+      state.draftPaperIds[idx] = replacement.id;
+      showToast('已换入另一道待消灭错题');
+      render();
+    }
+
+    function setPaperMode(mode) {
+      state.paperMode = mode;
+      buildSmartPaper(true);
+    }
+
+    function toggleSkipRecent() {
+      state.skipRecentPrint = !state.skipRecentPrint;
+      buildSmartPaper(true);
+    }
+
+    function toggleAnswerSheet() {
+      state.includeAnswerSheet = !state.includeAnswerSheet;
+      render();
+    }
+
+    function renderMistakes() {
+      const allVisible = getVisibleMistakes();
+      const pendingCount = allVisible.filter(m => !m.reviewed).length;
+      if (state.draftPaperIds.length === 0) {
+        buildSmartPaper(true, true);
+      }
+
+      const paperItems = state.draftPaperIds.map(id => MISTAKES.find(m => m.id === id)).filter(Boolean);
+      const typeSummary = ['choice', 'fill', 'judge', 'solve']
+        .map(t => {
+          const c = paperItems.filter(m => m.qType === t).length;
+          return c ? `${QTYPE_META[t].label.replace('题','')}${c}` : '';
+        }).filter(Boolean).join(' · ');
+      const recentSkippedCount = allVisible.filter(m => m.printedRecently && !m.reviewed).length;
+      const pendingPapers = PENDING_PAPERS.filter(p => p.grade <= state.grade);
+
+      return `
+        <!-- 顶栏：智能组卷台 + 4池错题柜入口 -->
+        <div class="flex items-center justify-between px-0.5">
+          <div>
+            <h2 class="text-sm font-bold tracking-tight">一键出卷打印</h2>
+            <p class="text-xs" style="color: var(--p-muted)">不用懂数学，按学校节奏自动配卷</p>
+          </div>
+          <button onclick="openArchiveModal('${pendingPapers.length ? 'pending_papers' : 'new'}')" class="m3-btn liquid-glass px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1" style="color: var(--p-accent)">
+            <span>错题柜</span>
+            <span class="opacity-75">(${pendingCount})</span>
+          </button>
+        </div>
+
+        ${pendingPapers.length > 0 ? `
+          <!-- 待批改卷快捷入口（永远只显示最近未批的那 1~2 张） -->
+          <button onclick="openGradePaper('${pendingPapers[0].id}')" class="m3-btn liquid-glass w-full rounded-[22px] p-3 flex items-center justify-between gap-2 text-left" style="border-color: var(--p-warn)">
+            <div class="min-w-0">
+              <div class="text-xs font-bold flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full inline-block" style="background: var(--p-warn)"></span>
+                <span class="truncate">待批改：${pendingPapers[0].title}（${pendingPapers[0].itemIds.length}题）</span>
+              </div>
+              <div class="text-[11px] mt-0.5" style="color: var(--p-muted)">孩子写完后点这里，2秒勾错即可销账</div>
+            </div>
+            <span class="text-xs px-2.5 py-1 rounded-full font-semibold shrink-0 text-white" style="background: var(--p-warn)">去批改</span>
+          </button>
+        ` : ''}
+
+        <!-- 学校节奏三选一：周练 / 月考 / 期中(期末) -->
+        <section class="liquid-glass rounded-[26px] p-3.5 space-y-3">
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            ${['weekly', 'monthly', 'term'].map(k => {
+              const p = PAPER_PRESETS[k];
+              const active = state.paperMode === k;
+              return `
+                <button onclick="setPaperMode('${k}')" class="m3-btn p-2.5 rounded-[18px] text-left transition-all ${active ? 'text-white shadow-md' : 'sub-glass'}"
+                        style="${active ? 'background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))' : ''}">
+                  <div class="font-bold leading-tight">${p.name}</div>
+                  <div class="text-[11px] mt-1 ${active ? 'opacity-90' : ''}" style="${active ? '' : 'color: var(--p-muted)'}">${p.sub}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- 家长实用双开关 -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+            <button onclick="toggleSkipRecent()" class="m3-btn flex items-center gap-1.5" style="color: var(--p-muted)">
+              <span class="w-4 h-4 rounded-full flex items-center justify-center border"
+                    style="${state.skipRecentPrint ? 'background:var(--p-ok);border-color:var(--p-ok);color:#fff' : 'border-color:var(--p-muted)'}">
+                ${state.skipRecentPrint ? '✓' : ''}
+              </span>
+              <span>避开近期已打(${recentSkippedCount})</span>
+            </button>
+
+            <button onclick="toggleAnswerSheet()" class="m3-btn flex items-center gap-1.5" style="color: var(--p-muted)">
+              <span class="w-4 h-4 rounded-full flex items-center justify-center border"
+                    style="${state.includeAnswerSheet ? 'background:var(--p-accent);border-color:var(--p-accent);color:#fff' : 'border-color:var(--p-muted)'}">
+                ${state.includeAnswerSheet ? '✓' : ''}
+              </span>
+              <span>附家长核对页</span>
+            </button>
+          </div>
+
+          <button onclick="buildSmartPaper(false)" class="m3-btn sub-glass w-full py-2 rounded-full text-xs font-semibold" style="color: var(--p-accent)">
+            ↻ 换一批题重新组卷
+          </button>
+        </section>
+
+        <!-- 本次组卷题型结构摘要 + 精简题目卡 -->
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2 px-1 text-xs">
+            <span class="font-bold">已配好（${paperItems.length} 题）</span>
+            <span class="px-2 py-0.5 rounded-full font-semibold truncate" style="background: var(--p-ok-soft); color: var(--p-ok)">
+              ${typeSummary || '按题型排序'}
+            </span>
+          </div>
+
+          ${paperItems.map((m, idx) => {
+            const kpName = getKpById(m.kpIds[0])?.name || '数学考点';
+            const qMeta = QTYPE_META[m.qType];
+            return `
+              <div class="liquid-glass rounded-[22px] p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style="background: var(--p-accent-soft); color: var(--p-accent)">${idx + 1}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full sub-glass font-semibold shrink-0">${qMeta.label}</span>
+                    <span class="text-xs font-semibold truncate" style="color: var(--p-muted)">${kpName}</span>
+                  </div>
+                  <button onclick="swapOneQuestion(${idx})" class="m3-btn sub-glass px-2.5 py-1 rounded-full text-xs font-semibold shrink-0" style="color: var(--p-accent)">
+                    换一题
+                  </button>
+                </div>
+                <p class="text-xs leading-relaxed formula-box line-clamp-2">${m.stem}</p>
+                <div class="flex items-center justify-between text-xs" style="color: var(--p-muted)">
+                  <span>来自：${m.batch}</span>
+                  ${m.relapseCount >= 2 ? `<span class="font-semibold" style="color: var(--p-danger)">复发${m.relapseCount}次</span>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </section>
+
+        <button onclick="openPrintPreview()" class="m3-btn w-full py-3 rounded-full text-white text-xs font-bold shadow-lg"
+                style="background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+          预览 & 导出【${PAPER_PRESETS[state.paperMode].name}】A4 卷（${paperItems.length} 题）
+        </button>
+      `;
+    }
+
+    // ====== 弹窗：4 池活水错题柜（新拍待打 / 待批改卷 / 老大难 / 已消灭） ======
+    function openArchiveModal(pool) {
+      if (pool) state.archivePool = pool;
+      const all = getVisibleMistakes();
+      const pendingPapers = PENDING_PAPERS.filter(p => p.grade <= state.grade);
+      const inPaperIds = new Set(pendingPapers.flatMap(p => p.itemIds));
+
+      const poolNew = all.filter(m => !m.reviewed && !m.printedRecently && !inPaperIds.has(m.id) && m.relapseCount < 2);
+      const poolStubborn = all.filter(m => !m.reviewed && m.relapseCount >= 2);
+      const poolDone = all.filter(m => m.reviewed);
+
+      document.getElementById('modalTitle').textContent = '错题柜（按进度自动流转）';
+
+      let bodyContent = '';
+      if (state.archivePool === 'pending_papers') {
+        bodyContent = pendingPapers.length === 0 ? `
+          <div class="sub-glass p-6 rounded-2xl text-center text-xs" style="color: var(--p-muted)">
+            目前没有待批改的纸质卷，非常干净 ✓
+          </div>
+        ` : `
+          <div class="space-y-2.5">
+            ${pendingPapers.map(p => `
+              <div class="sub-glass p-3.5 rounded-[20px] space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-bold">${p.title}</div>
+                    <div class="text-[11px] mt-0.5" style="color: var(--p-muted)">${p.createdAt} · 共 ${p.itemIds.length} 题</div>
+                  </div>
+                  <button onclick="discardPendingPaper('${p.id}')" class="m3-btn text-[11px] px-2.5 py-1 rounded-full sub-glass" style="color: var(--p-muted)">
+                    作废退回
+                  </button>
+                </div>
+                <button onclick="openGradePaper('${p.id}')" class="m3-btn w-full py-2 rounded-full text-xs font-bold text-white shadow-sm"
+                        style="background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+                  拿着附页核对 · 2秒勾错批改
+                </button>
+              </div>
+            `).join('')}
+          </div>
+          <p class="text-[11px] text-center" style="color: var(--p-muted)">批完自动清空；超过14天未批将自动退回题池，绝不堆积。</p>
+        `;
+      } else if (state.archivePool === 'done') {
+        bodyContent = `
+          <div class="sub-glass p-5 rounded-[22px] text-center space-y-2">
+            <div class="text-3xl font-extrabold tabular-nums" style="color: var(--p-ok)">${poolDone.length}</div>
+            <div class="text-xs font-semibold">道错题已在纸面独立做对并消灭</div>
+            <button onclick="toggleShowDoneList()" class="m3-btn text-xs px-3 py-1 rounded-full sub-glass font-medium" style="color: var(--p-muted)">
+              ${state.showDoneList ? '收起明细' : '偶尔查看明细 ▾'}
+            </button>
+          </div>
+          ${state.showDoneList ? `
+            <div class="space-y-2">
+              ${poolDone.map(m => `
+                <div class="sub-glass p-3 rounded-[16px] space-y-1">
+                  <div class="flex justify-between text-[11px]">
+                    <span class="font-bold" style="color: var(--p-ok)">${QTYPE_META[m.qType].label} · 已消灭</span>
+                    <span style="color: var(--p-muted)">${m.date}</span>
+                  </div>
+                  <p class="text-xs line-clamp-2 formula-box" style="color: var(--p-muted)">${m.stem}</p>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        `;
+      } else {
+        // 'new' 或 'stubborn'：按题型极简过滤
+        const rawList = state.archivePool === 'new' ? poolNew : poolStubborn;
+        const filtered = state.archiveQType === 'all' ? rawList : rawList.filter(m => m.qType === state.archiveQType);
+        bodyContent = `
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
+            ${[['all', '全部'], ['choice', '选择'], ['fill', '填空'], ['judge', '判断'], ['solve', '解答']].map(([k, lb]) => `
+              <button onclick="setArchiveQType('${k}')" class="m3-btn px-3 py-1 rounded-full font-semibold whitespace-nowrap ${state.archiveQType === k ? 'text-white' : 'sub-glass'}"
+                      style="${state.archiveQType === k ? 'background:var(--p-accent)' : 'color:var(--p-muted)'}">${lb}</button>
+            `).join('')}
+          </div>
+          ${filtered.length === 0 ? `
+            <div class="sub-glass p-6 rounded-2xl text-center text-xs" style="color: var(--p-muted)">该分类下暂无错题</div>
+          ` : `
+            <div class="space-y-2">
+              ${filtered.map(m => `
+                <div class="sub-glass p-3 rounded-[18px] space-y-1.5">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-bold" style="color: var(--p-accent)">${QTYPE_META[m.qType].label}</span>
+                    ${m.relapseCount >= 2 ? `<span class="text-[11px] px-2 py-0.5 rounded-full font-semibold" style="background:var(--p-danger-soft);color:var(--p-danger)">反复错 ${m.relapseCount} 次</span>` : `<span class="text-[11px]" style="color:var(--p-muted)">${m.date}新拍</span>`}
+                  </div>
+                  <p class="text-xs leading-relaxed formula-box line-clamp-2">${m.stem}</p>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        `;
+      }
+
+      document.getElementById('modalBody').innerHTML = `
+        <div class="sub-glass rounded-full p-1 grid grid-cols-4 gap-1 text-[11px]">
+          ${[
+            ['pending_papers', `待批卷(${pendingPapers.length})`],
+            ['new', `新拍(${poolNew.length})`],
+            ['stubborn', `老大难(${poolStubborn.length})`],
+            ['done', `已消灭(${poolDone.length})`]
+          ].map(([k, label]) => `
+            <button onclick="openArchiveModal('${k}')" class="m3-btn py-1.5 rounded-full font-semibold transition-all truncate px-1"
+                    style="${state.archivePool === k ? 'background:var(--p-accent);color:#fff' : 'color:var(--p-muted)'}">
+              ${label}
+            </button>
+          `).join('')}
+        </div>
+        ${bodyContent}
+      `;
+      document.getElementById('modalOverlay').classList.remove('hidden');
+    }
+
+    function setArchiveQType(t) { state.archiveQType = t; openArchiveModal(); }
+    function toggleShowDoneList() { state.showDoneList = !state.showDoneList; openArchiveModal(); }
+
+    function discardPendingPaper(paperId) {
+      const idx = PENDING_PAPERS.findIndex(p => p.id === paperId);
+      if (idx >= 0) {
+        const p = PENDING_PAPERS[idx];
+        p.itemIds.forEach(id => {
+          const m = MISTAKES.find(x => x.id === id);
+          if (m) m.printedRecently = false;
+        });
+        PENDING_PAPERS.splice(idx, 1);
+        showToast('卷子已作废，题目已自动退回题池');
+        openArchiveModal('pending_papers');
+        render();
+      }
+    }
+
+    // ====== 弹窗：2秒默认全对、只需勾错的纸质卷批改 ======
+    function openGradePaper(paperId) {
+      const paper = PENDING_PAPERS.find(p => p.id === paperId);
+      if (!paper) return;
+      if (state.gradingPaperId !== paperId) {
+        state.gradingPaperId = paperId;
+        state.gradingWrongIds = new Set(); // 默认全做对，只需点依然做错的题！
+      }
+      const items = paper.itemIds.map(id => MISTAKES.find(m => m.id === id)).filter(Boolean);
+
+      document.getElementById('modalTitle').textContent = `批改：${paper.title}`;
+      document.getElementById('modalBody').innerHTML = `
+        <div class="p-3 rounded-[18px] text-xs" style="background: var(--p-accent-soft); color: var(--p-accent)">
+          <strong>默认全对</strong>：拿着附页核对，只需把孩子<strong>依然做错</strong>的题点一下标红，然后点完成批改。
+        </div>
+
+        <div class="space-y-2">
+          ${items.map((m, i) => {
+            const isWrong = state.gradingWrongIds.has(m.id);
+            return `
+              <button onclick="toggleGradeWrong('${m.id}')" class="m3-btn w-full text-left p-3 rounded-[18px] border transition-all space-y-1"
+                      style="${isWrong ? 'background:var(--p-danger-soft);border-color:var(--p-danger)' : 'background:var(--p-ok-soft);border-color:var(--p-ok)'}">
+                <div class="flex items-center justify-between text-xs font-bold">
+                  <span>第 ${i + 1} 题 · ${QTYPE_META[m.qType].label}</span>
+                  <span style="color:${isWrong ? 'var(--p-danger)' : 'var(--p-ok)'}">
+                    ${isWrong ? '✕ 依然错（进老大难）' : '✓ 做对了（消灭）'}
+                  </span>
+                </div>
+                <div class="text-[11px] line-clamp-1" style="color: var(--p-muted)">答案：${m.answerKey}</div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <button onclick="finishGradePaper()" class="m3-btn w-full py-3 rounded-full text-white text-xs font-bold shadow-md"
+                style="background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+          完成批改（消灭 ${items.length - state.gradingWrongIds.size} 题 · 标红 ${state.gradingWrongIds.size} 题）
+        </button>
+      `;
+      document.getElementById('modalOverlay').classList.remove('hidden');
+    }
+
+    function toggleGradeWrong(id) {
+      if (state.gradingWrongIds.has(id)) state.gradingWrongIds.delete(id);
+      else state.gradingWrongIds.add(id);
+      openGradePaper(state.gradingPaperId);
+    }
+
+    function finishGradePaper() {
+      const idx = PENDING_PAPERS.findIndex(p => p.id === state.gradingPaperId);
+      if (idx < 0) return;
+      const paper = PENDING_PAPERS[idx];
+      let cleared = 0, relapsed = 0;
+
+      paper.itemIds.forEach(id => {
+        const m = MISTAKES.find(x => x.id === id);
+        if (!m) return;
+        if (state.gradingWrongIds.has(id)) {
+          m.relapseCount += 1;
+          m.printedRecently = false; // 依然错，允许下次继续重点抽中
+          const kp = getKpById(m.kpIds[0]);
+          if (kp) kp.relapses += 1;
+          relapsed++;
+        } else {
+          m.reviewed = true;
+          cleared++;
+        }
+      });
+
+      PENDING_PAPERS.splice(idx, 1); // 批完即清空！
+      state.gradingPaperId = null;
+      state.gradingWrongIds = new Set();
+      state.draftPaperIds = [];
+      closeModal();
+      showToast(`批改完成：消灭 ${cleared} 题，${relapsed} 题送入老大难`);
+      render();
+    }
+
+    function markReviewed(id) {
+      const m = MISTAKES.find(x => x.id === id);
+      if (m) { m.reviewed = true; state.draftPaperIds = []; showToast('已移入「已消灭」荣誉柜'); render(); }
+    }
+
+    // ====== 弹窗：知识点详情 ======
+    function openKpDetail(kpId) {
+      const kp = getKpById(kpId);
+      if (!kp) return;
+      const hs = getHeatStyle(kp);
+      const prereqs = kp.prereq.map(id => getKpById(id)).filter(Boolean);
+
+      document.getElementById('modalTitle').textContent = kp.name;
+      document.getElementById('modalBody').innerHTML = `
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="px-2.5 py-0.5 rounded-full font-semibold" style="background:${hs.bg};color:${hs.fg}">${hs.label} · 错${kp.mistakes}次</span>
+          <span class="px-2.5 py-0.5 rounded-full sub-glass" style="color:var(--p-muted)">${kp.logicTrack}</span>
+        </div>
+        <div style="color:var(--p-muted)">教材位置：${kp.chapter}</div>
+
+        ${prereqs.length ? `
+          <div class="sub-glass p-3 rounded-[18px] space-y-1.5">
+            <div class="font-bold" style="color:var(--p-accent)">前置依赖（此处常错可往上追查）</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${prereqs.map(p => `<button onclick="openKpDetail('${p.id}')" class="px-2.5 py-1 rounded-full sub-glass font-medium underline">${p.name} →</button>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="space-y-1.5">
+          <div class="font-bold">核心公式 / 定理</div>
+          ${kp.formulas.map(f => `<div class="sub-glass p-3 rounded-[16px] formula-box font-medium">${f}</div>`).join('')}
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="font-bold">常用解题方法</div>
+          <ul class="space-y-1 list-disc pl-4">
+            ${kp.methods.map(m => `<li>${m}</li>`).join('')}
+          </ul>
+        </div>
+
+        <div class="p-3 rounded-[18px] space-y-1" style="background:var(--p-warn-soft);color:var(--p-warn)">
+          <div class="font-bold">高频易错提醒</div>
+          <div>${kp.pitfalls}</div>
+        </div>
+      `;
+      document.getElementById('modalOverlay').classList.remove('hidden');
+    }
+
+    // ====== 弹窗：A4 打印卷预览（按选/填/判/解分区 + 可选家长核对页） ======
+    function openPrintPreview() {
+      if (state.draftPaperIds.length === 0) buildSmartPaper(true, true);
+      const items = state.draftPaperIds.map(id => MISTAKES.find(m => m.id === id)).filter(Boolean);
+      const preset = PAPER_PRESETS[state.paperMode];
+
+      // 按题型分组渲染
+      let num = 1;
+      const sectionsHtml = ['choice', 'fill', 'judge', 'solve'].map(t => {
+        const group = items.filter(m => m.qType === t);
+        if (group.length === 0) return '';
+        return `
+          <div class="space-y-2.5">
+            <div class="text-xs font-bold text-slate-900">${QTYPE_META[t].section}</div>
+            ${group.map(m => {
+              const cur = num++;
+              return `
+                <div class="space-y-1">
+                  <div class="text-xs leading-relaxed formula-box"><span class="font-bold">${cur}.</span> ${m.stem}</div>
+                  ${t === 'solve' ? `
+                    <div class="h-14 border-b border-dashed border-slate-300 flex items-end justify-end pb-1">
+                      <span class="text-[11px] text-slate-400">解答题独立作答区</span>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('modalTitle').textContent = `【${preset.name}】A4 纸质打印预览`;
+      document.getElementById('modalBody').innerHTML = `
+        <div class="paper-sheet rounded-2xl p-4 space-y-3.5 border border-slate-200">
+          <div class="text-center border-b border-slate-300 pb-2">
+            <div class="text-sm font-bold">高中数学 · ${preset.name}错题重做卷</div>
+            <div class="text-xs text-slate-500 mt-0.5">高${state.grade === 1 ? '一' : state.grade === 2 ? '二' : '三'} · 共 ${items.length} 题 · 纯净印刷体</div>
+          </div>
+          ${sectionsHtml}
+        </div>
+
+        ${state.includeAnswerSheet ? `
+          <div class="paper-sheet rounded-2xl p-4 space-y-2 border border-blue-200">
+            <div class="flex items-center justify-between border-b border-slate-200 pb-1.5">
+              <span class="text-xs font-bold text-blue-700">附页 · 家长核对单（撕下留存）</span>
+              <span class="text-[11px] text-slate-400">直接对答案销账</span>
+            </div>
+            <div class="space-y-1.5 text-xs">
+              ${items.map((m, i) => `
+                <div class="leading-relaxed flex items-baseline justify-between gap-2">
+                  <span><span class="font-bold">${i + 1}.</span> ${m.answerKey}</span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded shrink-0 ${m.answerSource === 'manual' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">
+                    ${m.answerSource === 'manual' ? '标准答案' : 'AI参考'}
+                  </span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <button onclick="confirmExportPdf()" class="m3-btn w-full py-3 rounded-full text-white font-bold shadow-md"
+                style="background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+          导出 PDF / 发送到微信打印
+        </button>
+      `;
+      document.getElementById('modalOverlay').classList.remove('hidden');
+    }
+
+    function confirmExportPdf() {
+      const preset = PAPER_PRESETS[state.paperMode];
+      const paperIds = [...state.draftPaperIds];
+      paperIds.forEach(id => {
+        const m = MISTAKES.find(x => x.id === id);
+        if (m) m.printedRecently = true;
+      });
+      PENDING_PAPERS.unshift({
+        id: 'paper_' + Date.now(),
+        title: `12月24日 ${preset.name}卷`,
+        grade: state.grade,
+        createdAt: '刚刚打印',
+        itemIds: paperIds
+      });
+      state.draftPaperIds = [];
+      closeModal();
+      showToast(`已导出 PDF，并生成待批改【${preset.name}卷】`);
+      render();
+    }
+
+    // ====== 弹窗：设置 ======
+    function openSettings() {
+      document.getElementById('modalTitle').textContent = '基础设置（单机离线）';
+      document.getElementById('modalBody').innerHTML = `
+        <div class="space-y-2.5">
+          <div class="font-bold">唯一外部接口：多模态大模型 API</div>
+          <label class="block space-y-1">
+            <span style="color:var(--p-muted)">接口地址</span>
+            <input type="text" value="https://api.example.com/v1/chat/completions" class="sub-glass w-full px-3 py-2 rounded-xl text-xs" />
+          </label>
+          <label class="block space-y-1">
+            <span style="color:var(--p-muted)">模型名称</span>
+            <input type="text" value="qwen-vl-plus / gemini-flash" class="sub-glass w-full px-3 py-2 rounded-xl text-xs" />
+          </label>
+          <label class="block space-y-1">
+            <span style="color:var(--p-muted)">API Key（仅存本机）</span>
+            <input type="password" value="sk-xxxxxxxxxxxxxxxx" class="sub-glass w-full px-3 py-2 rounded-xl text-xs" />
+          </label>
+        </div>
+        <div class="pt-3 border-t space-y-2" style="border-color: var(--sub-border)">
+          <div class="font-bold">本地数据备份</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="showToast('已导出本地 JSON 备份')" class="m3-btn sub-glass py-2.5 rounded-full font-semibold">导出备份</button>
+            <button onclick="showToast('请选择备份文件恢复')" class="m3-btn sub-glass py-2.5 rounded-full font-semibold">导入恢复</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('modalOverlay').classList.remove('hidden');
+    }
+
+    function closeModal() { document.getElementById('modalOverlay').classList.add('hidden'); }
+
+    function render() {
+      const container = document.getElementById('mainContent');
+      if (state.tab === 'dashboard') container.innerHTML = renderDashboard();
+      else if (state.tab === 'graph') container.innerHTML = renderGraph();
+      else if (state.tab === 'capture') container.innerHTML = renderCapture();
+      else if (state.tab === 'mistakes') container.innerHTML = renderMistakes();
+      container.scrollTop = 0;
+    }
+
+    setGrade(2);
+    switchTab('dashboard');
+  </script>
+</body>
+</html>
