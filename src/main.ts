@@ -2072,6 +2072,7 @@ function openSettingsSheet(): void {
     <div class="space-y-2.5">
       <div class="font-bold">唯一外部接口：多模态大模型 API</div>
       <div class="flex flex-wrap gap-1.5 text-[11px]">
+        <button data-preset="deepseek" class="m3-btn px-2.5 py-1 rounded-full sub-glass font-medium">DeepSeek 视觉</button>
         <button data-preset="qwen" class="m3-btn px-2.5 py-1 rounded-full sub-glass font-medium">通义千问 Qwen-VL</button>
         <button data-preset="gemini" class="m3-btn px-2.5 py-1 rounded-full sub-glass font-medium">Gemini 兼容</button>
         <button data-preset="openai" class="m3-btn px-2.5 py-1 rounded-full sub-glass font-medium">OpenAI</button>
@@ -2125,7 +2126,10 @@ function openSettingsSheet(): void {
     el.querySelectorAll('[data-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const p = (btn as HTMLElement).dataset.preset;
-        if (p === 'qwen') {
+        if (p === 'deepseek') {
+          urlInput.value = 'https://api.deepseek.com';
+          modelInput.value = 'deepseek-flash';
+        } else if (p === 'qwen') {
           urlInput.value = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
           modelInput.value = 'qwen-vl-plus';
         } else if (p === 'gemini') {
