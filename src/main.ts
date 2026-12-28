@@ -1,6 +1,6 @@
 import './styles/main.css';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getSubjectMeta } from './data/subjectRegistry';
 import {
   exportFullBackupZip,
@@ -21,9 +21,10 @@ import {
 } from './db/storage';
 import {
   getDemoRecognitionResult,
-  matchKpsForSubjectWithLLM,
-  recognizeMistakeWithLLM,
+  matchKpsBatchForSubjectWithLLM,
+  recognizeMistakesFromPageWithLLM,
   testApiConnection,
+  type PageMarkStrategy,
 } from './services/llm';
 import { buildSmartPaper, isPrintedRecently, pickReplacementQuestion } from './services/paperBuilder';
 import { buildPrintableExamHtml, exportExamPdf, shareBackupFile } from './services/printExport';
@@ -43,7 +44,7 @@ import {
 import { openCropModal, openDiagramEditorModal } from './ui/diagramEditor';
 import { ICONS } from './ui/icons';
 import { compressImageDataUrl } from './utils/imageEnhance';
-import { escapeHtml, renderKpFormula, renderMixedLatex } from './utils/latex';
+import { escapeHtml, renderAnswerKey, renderKpFormula, renderMixedLatex } from './utils/latex';
 import { sanitizeCssColor, sanitizeImageDataUrl } from './utils/sanitize';
 import { lockBodyScroll, unlockBodyScroll } from './utils/scrollLock';
 
@@ -52,6 +53,23 @@ type ArchivePool = 'pending_papers' | 'new' | 'stubborn' | 'done';
 
 const GRADE_LABELS: Record<Grade, string> = { 1: '高一', 2: '高二', 3: '高三' };
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+
+interface BatchRecognizedItem {
+  id: string;
+  checked: boolean;
+  questionNo?: string;
+  rawImage?: string;
+  croppedImage?: string;
+  diagramImage?: string;
+  origSubjectId: string;
+  targetSubjectId: string;
+  autoSwitchedFrom?: string;
+  stemLatex: string;
+  qType: QuestionType;
+  kpIds: string[];
+  answerKey: string;
+  answerManual: boolean;
+}
 
 interface CaptureQueueItem {
   id: string;
@@ -65,8 +83,11 @@ interface CaptureQueueItem {
   qType?: QuestionType;
   kpIds?: string[];
   answerKey?: string;
+  questionNo?: string;
   targetSubjectId?: string;
   autoSwitchedFrom?: string;
+  batchItems?: BatchRecognizedItem[];
+  markStrategy?: PageMarkStrategy;
   elapsedSec?: string;
   errorMsg?: string;
 }
@@ -80,7 +101,7 @@ interface EditMistakeDraft {
 }
 
 interface CaptureState {
-  step: 'ready' | 'loading' | 'done' | 'saved' | 'error';
+  step: 'ready' | 'loading' | 'done' | 'batch' | 'saved' | 'error';
   rawImage?: string;
   croppedImage?: string;
   diagramImage?: string;
@@ -89,6 +110,7 @@ interface CaptureState {
   origSubjectId?: string;
   targetSubjectId?: string;
   isManualEntry?: boolean;
+  questionNo?: string;
   stemLatex: string;
   qType: QuestionType;
   kpIds: string[];
@@ -99,6 +121,10 @@ interface CaptureState {
   elapsedSec?: string;
   loadingStage?: string;
   autoSwitchedFrom?: string;
+  batchItems?: BatchRecognizedItem[];
+  batchMarkStrategy?: PageMarkStrategy;
+  editingBatchItemId?: string;
+  savedCount?: number;
 }
 
 const appState = {
@@ -275,21 +301,39 @@ function closeSheet(): void {
   }
 }
 
+interface FastCapturePluginInterface {
+  capturePhoto(options?: { maxSide?: number; quality?: number }): Promise<{ dataUrl: string }>;
+  pickPhoto(options?: { maxSide?: number; quality?: number }): Promise<{ dataUrl: string }>;
+}
+
+const FastCapture = registerPlugin<FastCapturePluginInterface>('FastCapture');
+
 // ==================== Camera / File Helpers ====================
 async function pickImageFromDevice(source: 'camera' | 'gallery'): Promise<string | null> {
   if (Capacitor.isNativePlatform()) {
     try {
+      const res =
+        source === 'camera'
+          ? await FastCapture.capturePhoto({ maxSide: 1600, quality: 82 })
+          : await FastCapture.pickPhoto({ maxSide: 1600, quality: 82 });
+      return res.dataUrl || null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      if (msg.toLowerCase().includes('cancel')) return null;
+      // Fallback to Capacitor Camera plugin if FastCapture fails
+    }
+
+    try {
       const photo = await Camera.getPhoto({
-        quality: 88,
+        quality: 82,
+        width: 1600,
+        height: 1600,
         allowEditing: false,
         resultType: CameraResultType.DataUrl,
         source: source === 'camera' ? CameraSource.Camera : CameraSource.Photos,
         correctOrientation: true,
       });
-      if (photo.dataUrl) {
-        return await compressImageDataUrl(photo.dataUrl, 1600, 0.85);
-      }
-      return null;
+      return photo.dataUrl || null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.toLowerCase().includes('cancel')) return null;
@@ -980,13 +1024,15 @@ function renderCapture(container: HTMLElement): void {
       : '';
 
   if (c.step === 'loading') {
+    const safeThumb = sanitizeImageDataUrl(c.croppedImage ?? c.rawImage);
     container.innerHTML = `
-      <section class="liquid-glass rounded-[28px] p-10 text-center space-y-3.5">
-        <div class="w-10 h-10 mx-auto rounded-full border-[3px] spin" style="border-color:var(--p-accent);border-top-color:transparent"></div>
+      <section class="liquid-glass rounded-[28px] p-6 text-center space-y-3.5">
+        ${safeThumb ? `<img src="${safeThumb}" class="w-full max-h-36 object-contain rounded-2xl bg-white/80 border border-white/90 mx-auto" />` : ''}
+        <div class="w-9 h-9 mx-auto rounded-full border-[3px] spin" style="border-color:var(--p-accent);border-top-color:transparent"></div>
         <div class="text-sm font-bold">${escapeHtml(c.loadingStage || '多模态大模型识别中...')}</div>
         <div class="text-xs space-y-1" style="color:var(--p-muted)">
-          <div>1. 忽略黑笔/红蓝笔手写，提取印刷体题干与公式</div>
-          <div>2. 自动判定所属学科，并匹配本地标准知识点</div>
+          <div>1. 有红/蓝批改痕迹时优先挑出错题，忽略手写草稿</div>
+          <div>2. 自动判定所属学科，并批量匹配本地标准知识点</div>
           <div>3. 顺带生成核对用参考答案</div>
         </div>
       </section>
@@ -995,18 +1041,19 @@ function renderCapture(container: HTMLElement): void {
   }
 
   if (c.step === 'saved') {
+    const savedN = c.savedCount ?? 1;
     container.innerHTML = `
       <section class="liquid-glass rounded-[28px] p-7 text-center space-y-4">
         <div class="w-12 h-12 mx-auto rounded-full flex items-center justify-center text-white shadow-md" style="background:var(--p-ok)">
           ${ICONS.check}
         </div>
         <div class="space-y-1">
-          <div class="text-base font-bold">已存入「新拍待打」池</div>
-          <p class="text-xs" style="color:var(--p-muted)">薄弱知识点统计已自动更新，可继续连拍下一道错题。</p>
+          <div class="text-base font-bold">${savedN > 1 ? `已存入 ${savedN} 道错题到「新拍待打」池` : '已存入「新拍待打」池'}</div>
+          <p class="text-xs" style="color:var(--p-muted)">薄弱知识点统计已自动更新，可继续拍照录入。</p>
         </div>
         <div class="grid grid-cols-2 gap-2.5 text-xs pt-1">
           <button id="btnContinueCap" class="m3-btn py-3 rounded-full text-white font-bold shadow-md"
-                  style="background:linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">继续拍下一题</button>
+                  style="background:linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">继续拍错题</button>
           <button id="btnGoPaper" class="m3-btn py-3 rounded-full sub-glass font-semibold">去出卷打印</button>
         </div>
       </section>
@@ -1027,25 +1074,54 @@ function renderCapture(container: HTMLElement): void {
     const safeCrop = sanitizeImageDataUrl(c.croppedImage);
     container.innerHTML = `
       <section class="liquid-glass rounded-[28px] p-5 space-y-3.5">
-        <div class="text-sm font-bold" style="color:var(--p-danger)">识别暂未成功</div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-sm font-bold" style="color:var(--p-danger)">识别暂未成功</div>
+          <button id="btnErrBack" class="text-xs font-medium" style="color:var(--p-muted)">返回重拍</button>
+        </div>
         <div class="p-3 rounded-[18px] text-xs leading-relaxed" style="background:var(--p-danger-soft);color:var(--p-danger)">
           ${escapeHtml(c.errorMsg || '请求失败')}
         </div>
         ${safeCrop ? `<img src="${safeCrop}" class="w-full max-h-48 object-contain rounded-2xl bg-white/80 border border-white" />` : ''}
         <div class="grid grid-cols-2 gap-2 text-xs">
           <button id="btnErrRetry" class="m3-btn py-2.5 rounded-full text-white font-semibold" style="background:var(--p-accent)">重试识别</button>
+          <button id="btnErrRetake" class="m3-btn py-2.5 rounded-full sub-glass font-semibold">返回重拍</button>
           <button id="btnErrDraft" class="m3-btn py-2.5 rounded-full sub-glass font-semibold">存为离线草稿</button>
+          <button id="btnErrManual" class="m3-btn py-2.5 rounded-full sub-glass font-semibold" style="color:var(--p-accent)">手动录题/粘贴</button>
         </div>
-        <button id="btnErrManual" class="m3-btn w-full py-2 rounded-full sub-glass text-xs font-semibold" style="color:var(--p-accent)">
-          改为手动录入 / 粘贴文字
-        </button>
+        ${
+          c.rawImage
+            ? `<button id="btnErrCropRetry" class="m3-btn w-full py-2 rounded-full sub-glass text-xs font-semibold" style="color:var(--p-accent)">
+                框选单题重试
+              </button>`
+            : ''
+        }
         <button id="btnErrSettings" class="m3-btn w-full py-2 rounded-full sub-glass text-xs font-medium" style="color:var(--p-muted)">
           检查大模型 API 设置
         </button>
       </section>
     `;
+    const handleRetakeFromError = () => {
+      resetCapture();
+      renderApp();
+    };
+    container.querySelector('#btnErrBack')?.addEventListener('click', handleRetakeFromError);
+    container.querySelector('#btnErrRetake')?.addEventListener('click', handleRetakeFromError);
+    container.querySelector('#btnErrCropRetry')?.addEventListener('click', () => {
+      if (!c.rawImage) return;
+      openCropModal({
+        imageDataUrl: c.rawImage,
+        title: '框选单道错题重试',
+        subtitle: '拖动四个角圆点，只框住要识别的那 1 道题',
+        confirmText: '识别这 1 题',
+        defaultFull: false,
+        onConfirm: (cropped) => {
+          appState.capture.croppedImage = cropped;
+          void runRecognition(cropped, { singleOnly: true });
+        },
+      });
+    });
     container.querySelector('#btnErrRetry')?.addEventListener('click', () => {
-      if (c.croppedImage) void runRecognition(c.croppedImage);
+      if (c.croppedImage) void runRecognition(c.croppedImage, { singleOnly: false });
     });
     container.querySelector('#btnErrDraft')?.addEventListener('click', async () => {
       const img = c.croppedImage ?? c.rawImage;
@@ -1081,7 +1157,280 @@ function renderCapture(container: HTMLElement): void {
     return;
   }
 
+  if (c.step === 'batch') {
+    const items = c.batchItems ?? [];
+    const checkedCount = items.filter((it) => it.checked).length;
+    const origSubjId = c.origSubjectId ?? appState.settings.currentSubject;
+    const origSubjName =
+      appState.subjects.find((s) => s.id === origSubjId)?.name ?? subj.name;
+    const crossSubjIds = Array.from(
+      new Set(
+        items
+          .filter((it) => it.checked && it.targetSubjectId !== appState.settings.currentSubject)
+          .map((it) => it.targetSubjectId)
+      )
+    );
+    const crossSubjNames = crossSubjIds
+      .map((id) => appState.subjects.find((s) => s.id === id)?.name ?? id)
+      .join('、');
+    const canSupplementCrop = Boolean(c.rawImage ?? c.croppedImage);
+    const strategyHint =
+      c.batchMarkStrategy === 'marked_only'
+        ? '已按卷面红/蓝笔批改痕迹挑出错题；核对题号无误后直接一键入库'
+        : '已提取画面中全部完整题目；取消勾选不需要的题后一键入库';
+
+    container.innerHTML = `
+      <section class="liquid-glass rounded-[28px] p-4 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-bold" style="color:var(--p-ok)">识别到 ${items.length} 道错题${c.elapsedSec ? ` · ${escapeHtml(c.elapsedSec)}s` : ''}</span>
+          <button id="btnBatchCancel" class="text-xs font-medium" style="color:var(--p-muted)">${c.activeQueueItemId ? '返回队列' : '取消/重拍'}</button>
+        </div>
+
+        <div class="p-2.5 rounded-2xl text-[11px] leading-relaxed" style="background:var(--p-accent-soft);color:var(--p-accent)">
+          ${escapeHtml(strategyHint)}
+        </div>
+
+        ${
+          crossSubjIds.length > 0
+            ? `<div id="batchCrossBanner" class="p-2.5 rounded-2xl text-[11px] font-medium flex items-center justify-between gap-2" style="background:var(--p-warn-soft);color:var(--p-warn)">
+                <span>识别到跨学科题目（${escapeHtml(crossSubjNames)}），确认入库时按各题学科归档</span>
+                <button id="btnBatchRevertAll" class="px-2 py-0.5 rounded-full bg-white/85 font-semibold shrink-0" style="color:var(--p-fg)">全部改回${escapeHtml(origSubjName)}</button>
+              </div>`
+            : ''
+        }
+
+        <div class="space-y-2.5">
+          ${items
+            .map((it, idx) => {
+              const itemSubj =
+                appState.subjects.find((s) => s.id === it.targetSubjectId) ?? subj;
+              const isItemCross = it.targetSubjectId !== appState.settings.currentSubject;
+              const qLabel = it.questionNo ? `第${it.questionNo}题` : `#${idx + 1}`;
+              const kpTags = it.kpIds
+                .map((id) => getKpById(id)?.name)
+                .filter((n): n is string => Boolean(n));
+              return `
+                <div data-batch-card="${escapeHtml(it.id)}" class="sub-glass rounded-[20px] p-3 space-y-2 transition-opacity" style="${it.checked ? '' : 'opacity:0.52'}">
+                  <div class="flex items-start gap-2.5">
+                    <button data-batch-toggle="${escapeHtml(it.id)}" aria-label="勾选此题" class="m3-btn w-6 h-6 mt-0.5 rounded-full border flex items-center justify-center text-xs font-bold shrink-0"
+                            style="${it.checked ? 'background:var(--p-accent);border-color:var(--p-accent);color:#fff' : 'background:#fff;border-color:var(--sub-border);color:transparent'}">✓</button>
+                    <div class="min-w-0 flex-1 space-y-1.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-1 min-w-0">
+                          <span class="text-[11px] px-2 py-0.5 rounded-full font-bold shrink-0" style="background:var(--p-accent-soft);color:var(--p-accent)">${escapeHtml(qLabel)}</span>
+                          <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/75 font-semibold shrink-0">${QUESTION_TYPE_META[it.qType].shortLabel}</span>
+                          ${
+                            isItemCross
+                              ? `<span class="text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0" style="background:var(--p-warn-soft);color:var(--p-warn)">${escapeHtml(itemSubj.short)}</span>`
+                              : ''
+                          }
+                        </div>
+                        <button data-batch-edit="${escapeHtml(it.id)}" class="m3-btn text-[11px] px-2.5 py-0.5 rounded-full bg-white/85 font-semibold shrink-0" style="color:var(--p-accent)">编辑/配图</button>
+                      </div>
+                      <div class="text-xs leading-relaxed line-clamp-2">${renderMixedLatex(it.stemLatex)}</div>
+                      <div class="flex flex-wrap items-center gap-1">
+                        ${
+                          kpTags.length > 0
+                            ? kpTags
+                                .map(
+                                  (name) =>
+                                    `<span class="text-[10px] px-2 py-0.5 rounded-full font-semibold" style="background:var(--p-danger-soft);color:var(--p-danger)">${escapeHtml(name)}</span>`
+                                )
+                                .join('')
+                            : `<span class="text-[10px]" style="color:var(--p-muted)">待关联知识点</span>`
+                        }
+                        ${
+                          it.diagramImage
+                            ? `<span class="text-[10px] px-2 py-0.5 rounded-full font-semibold" style="background:var(--p-ok-soft);color:var(--p-ok)">已配图</span>`
+                            : ''
+                        }
+                      </div>
+                    </div>
+                  </div>
+                </div>`;
+            })
+            .join('')}
+        </div>
+
+        ${
+          canSupplementCrop
+            ? `<button id="btnBatchSupplement" class="m3-btn sub-glass w-full py-2.5 rounded-full text-xs font-semibold" style="color:var(--p-accent)">
+                有漏题？从这张原图补框 1 题
+              </button>`
+            : ''
+        }
+
+        <button id="btnBatchSaveAll" class="m3-btn w-full py-3 rounded-full text-white text-xs font-bold shadow-md disabled:opacity-50"
+                ${checkedCount === 0 ? 'disabled' : ''}
+                style="background:linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
+          一键全部入库（已选 ${checkedCount} 题）
+        </button>
+      </section>
+    `;
+
+    const saveBtn = container.querySelector('#btnBatchSaveAll') as HTMLButtonElement;
+    container.querySelector('#btnBatchCancel')?.addEventListener('click', () => {
+      resetCapture();
+      renderApp();
+    });
+    container.querySelector('#btnBatchRevertAll')?.addEventListener('click', () => {
+      const revertKps = appState.knowledgePoints.filter(
+        (k) => k.subject === origSubjId && k.grade <= appState.settings.currentGrade
+      );
+      const fallbackKp = revertKps[0]?.id ? [revertKps[0].id] : [];
+      for (const it of items) {
+        if (it.targetSubjectId !== origSubjId) {
+          it.targetSubjectId = origSubjId;
+          it.autoSwitchedFrom = undefined;
+          it.kpIds = [...fallbackKp];
+        }
+      }
+      showToast(`已全部改回「${origSubjName}」，可点编辑调整知识点`);
+      renderApp();
+    });
+    container.querySelectorAll('[data-batch-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = btn as HTMLElement;
+        const id = b.dataset.batchToggle!;
+        const it = items.find((x) => x.id === id);
+        if (!it) return;
+        it.checked = !it.checked;
+        b.style.background = it.checked ? 'var(--p-accent)' : '#fff';
+        b.style.borderColor = it.checked ? 'var(--p-accent)' : 'var(--sub-border)';
+        b.style.color = it.checked ? '#fff' : 'transparent';
+        const card = container.querySelector(`[data-batch-card="${CSS.escape(id)}"]`) as HTMLElement | null;
+        if (card) card.style.opacity = it.checked ? '' : '0.52';
+        const newCount = items.filter((x) => x.checked).length;
+        saveBtn.disabled = newCount === 0;
+        saveBtn.textContent = `一键全部入库（已选 ${newCount} 题）`;
+      });
+    });
+    container.querySelectorAll('[data-batch-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = (btn as HTMLElement).dataset.batchEdit!;
+        const it = items.find((x) => x.id === id);
+        if (!it) return;
+        appState.capture = {
+          ...appState.capture,
+          step: 'done',
+          editingBatchItemId: it.id,
+          questionNo: it.questionNo,
+          origSubjectId: it.origSubjectId,
+          targetSubjectId: it.targetSubjectId,
+          autoSwitchedFrom: it.autoSwitchedFrom,
+          stemLatex: it.stemLatex,
+          qType: it.qType,
+          kpIds: [...it.kpIds],
+          answerKey: it.answerKey,
+          answerManual: it.answerManual,
+          diagramImage: it.diagramImage,
+          isManualEntry: false,
+          isDemo: false,
+        };
+        renderApp();
+      });
+    });
+    container.querySelector('#btnBatchSupplement')?.addEventListener('click', () => {
+      const src = c.rawImage ?? c.croppedImage;
+      if (!src) return;
+      openCropModal({
+        imageDataUrl: src,
+        title: '框选漏掉的那 1 道题',
+        subtitle: '拖动四个角圆点，只框住漏掉的那 1 道题',
+        confirmText: '识别这 1 题',
+        defaultFull: false,
+        onConfirm: (cropped) => {
+          void runSupplementCropRecognition(cropped, 'batch');
+        },
+      });
+    });
+    saveBtn?.addEventListener('click', async () => {
+      const selected = items.filter((it) => it.checked && it.stemLatex.trim().length > 0);
+      if (selected.length === 0) {
+        showToast('请至少勾选 1 道有效题目');
+        return;
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = '正在入库...';
+      const now = Date.now();
+      for (let i = 0; i < selected.length; i++) {
+        const it = selected[i];
+        const saveSubjId = it.targetSubjectId || appState.settings.currentSubject;
+        const saveSubjKps = appState.knowledgePoints.filter(
+          (k) => k.subject === saveSubjId && k.grade <= appState.settings.currentGrade
+        );
+        const safeRaw = sanitizeImageDataUrl(it.croppedImage ?? it.rawImage ?? c.croppedImage ?? c.rawImage);
+        const safeDiag = sanitizeImageDataUrl(it.diagramImage);
+        const mistake: MistakeItem = {
+          id: `m_${now}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          subject: saveSubjId,
+          grade: appState.settings.currentGrade,
+          qType: it.qType,
+          stemLatex: it.stemLatex.trim(),
+          kpIds:
+            it.kpIds.length > 0
+              ? [...it.kpIds]
+              : [saveSubjKps[0]?.id ?? ''].filter(Boolean),
+          answerKey: it.answerKey.trim() || '（待补充答案）',
+          answerSource: it.answerManual ? 'manual' : 'ai',
+          relapseCount: 0,
+          reviewed: false,
+          hasRawImage: Boolean(safeRaw),
+          hasDiagramImage: Boolean(safeDiag),
+          nextReviewAt: now + THREE_DAYS_MS,
+          createdAt: now + i,
+        };
+        const stored = await saveMistake(mistake, {
+          rawImageDataUrl: safeRaw ?? null,
+          diagramImageDataUrl: safeDiag ?? null,
+        });
+        appState.mistakes.unshift(stored);
+      }
+
+      const distinctTargetIds = Array.from(new Set(selected.map((it) => it.targetSubjectId)));
+      if (
+        distinctTargetIds.length === 1 &&
+        distinctTargetIds[0] !== appState.settings.currentSubject
+      ) {
+        appState.settings = await saveSettings({ currentSubject: distinctTargetIds[0] });
+        appState.collapsedBooks.clear();
+        appState.draftPaperIds = [];
+      }
+
+      if (c.draftId) {
+        await removeDraft(c.draftId);
+        appState.drafts = appState.drafts.filter((d) => d.id !== c.draftId);
+      }
+      if (c.activeQueueItemId) {
+        appState.captureQueue = appState.captureQueue.filter(
+          (q) => q.id !== c.activeQueueItemId
+        );
+      }
+      syncKpStatsInMemory();
+      appState.draftPaperIds = [];
+
+      const nextReady = appState.captureQueue.find((q) => q.status === 'ready');
+      if (nextReady) {
+        openQueueItemForReview(nextReady.id);
+        showToast(`已入库 ${selected.length} 题！已打开队列下一项`);
+      } else {
+        resetCapture();
+        appState.capture.step = 'saved';
+        appState.capture.savedCount = selected.length;
+        showToast(`已存入 ${selected.length} 道错题并更新薄弱统计`);
+      }
+      renderApp();
+    });
+    return;
+  }
+
   if (c.step === 'done') {
+    const isEditingBatch = Boolean(c.editingBatchItemId);
+    const canSingleSupplement =
+      !isEditingBatch &&
+      !c.isManualEntry &&
+      !c.isDemo &&
+      Boolean(c.rawImage ?? c.croppedImage);
     const targetSubjId = c.targetSubjectId ?? appState.settings.currentSubject;
     const targetSubj =
       appState.subjects.find((s) => s.id === targetSubjId) ?? subj;
@@ -1092,7 +1441,9 @@ function renderCapture(container: HTMLElement): void {
       .map((id) => getKpById(id))
       .filter((k): k is KnowledgePoint => Boolean(k));
     const safeDiag = sanitizeImageDataUrl(c.diagramImage);
-    const headerTitle = c.isDemo
+    const headerTitle = isEditingBatch
+      ? `编辑题目${c.questionNo ? ` · 第${c.questionNo}题` : ''}`
+      : c.isDemo
       ? '模拟识别体验'
       : c.isManualEntry
       ? '手动录题 / 粘贴文字'
@@ -1102,9 +1453,9 @@ function renderCapture(container: HTMLElement): void {
       <section class="liquid-glass rounded-[28px] p-4 space-y-3.5">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-1.5">
-            <span class="text-sm font-bold" style="color:${c.isManualEntry ? 'var(--p-accent)' : 'var(--p-ok)'}">${escapeHtml(headerTitle)}</span>
+            <span class="text-sm font-bold" style="color:${c.isManualEntry || isEditingBatch ? 'var(--p-accent)' : 'var(--p-ok)'}">${escapeHtml(headerTitle)}</span>
           </div>
-          <button id="btnRecap" class="text-xs font-medium" style="color:var(--p-muted)">${c.activeQueueItemId ? '返回队列' : '取消/重拍'}</button>
+          <button id="btnRecap" class="text-xs font-medium" style="color:var(--p-muted)">${isEditingBatch ? '返回清单' : c.activeQueueItemId ? '返回队列' : '取消/重拍'}</button>
         </div>
 
         ${
@@ -1124,14 +1475,14 @@ function renderCapture(container: HTMLElement): void {
             : ''
         }
 
-        <!-- 题干编辑 + 实时 KaTeX 预览 -->
+        <!-- 题干排版预览 + 默认折叠的微调编辑框 -->
         <div class="space-y-1.5">
-          <div class="flex justify-between text-xs" style="color:var(--p-muted)">
-            <span>${c.isManualEntry ? '粘贴或输入题干（公式用 $...$ 包裹）' : '去手写 · 印刷体题干（含 LaTeX 公式）'}</span>
-            <span style="color:var(--p-accent)">可微调</span>
+          <div class="flex items-center justify-between text-xs" style="color:var(--p-muted)">
+            <span>${c.isManualEntry ? '粘贴或输入题干（公式用 $...$ 包裹）' : '去手写 · 印刷体题干'}</span>
+            <button id="btnToggleStemEdit" type="button" class="font-semibold" style="color:var(--p-accent)">${c.isManualEntry || !c.stemLatex.trim() ? '收起编辑' : '微调文字'}</button>
           </div>
-          <textarea id="capStemInput" rows="3" placeholder="直接粘贴老师发的文字题干，或输入题目内容…" class="sub-glass w-full p-3 rounded-[16px] text-xs leading-relaxed font-mono focus:outline-none">${escapeHtml(c.stemLatex)}</textarea>
-          <div id="capStemPreview" class="sub-glass p-3 rounded-[16px] text-xs leading-relaxed bg-white/75">${c.stemLatex ? renderMixedLatex(c.stemLatex) : '<span style="color:var(--p-muted)">实时排版预览区</span>'}</div>
+          <div id="capStemPreview" class="sub-glass p-3 rounded-[16px] text-xs bg-white/75 math-prose overflow-x-auto">${c.stemLatex ? renderMixedLatex(c.stemLatex) : '<span style="color:var(--p-muted)">实时排版预览区</span>'}</div>
+          <textarea id="capStemInput" rows="4" placeholder="直接粘贴老师发的文字题干，或输入题目内容…" class="${c.isManualEntry || !c.stemLatex.trim() ? '' : 'hidden '}sub-glass w-full p-3 rounded-[16px] text-xs leading-relaxed font-mono focus:outline-none">${escapeHtml(c.stemLatex)}</textarea>
         </div>
 
         <!-- 题型选择 -->
@@ -1171,17 +1522,20 @@ function renderCapture(container: HTMLElement): void {
           </div>
         </div>
 
-        <!-- 核对用参考答案 -->
+        <!-- 核对用参考答案（多行公式渲染 + 可展开多行编辑） -->
         <div class="space-y-1.5">
-          <div class="flex items-center justify-between text-xs">
-            <span style="color:var(--p-muted)">核对用参考答案（有答案可随手覆盖）</span>
-            <span id="capAnsBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
-                  style="${c.answerManual ? 'background:var(--p-ok-soft);color:var(--p-ok)' : 'background:var(--p-accent-soft);color:var(--p-accent)'}">
-              ${c.answerManual ? '标准答案' : 'AI参考'}
-            </span>
+          <div class="flex items-center justify-between text-xs gap-2">
+            <span style="color:var(--p-muted)">核对用参考答案</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="capAnsBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                    style="${c.answerManual ? 'background:var(--p-ok-soft);color:var(--p-ok)' : 'background:var(--p-accent-soft);color:var(--p-accent)'}">
+                ${c.answerManual ? '标准答案' : 'AI参考'}
+              </span>
+              <button id="btnToggleAnsEdit" type="button" class="font-semibold" style="color:var(--p-accent)">${c.isManualEntry || !c.answerKey.trim() ? '收起' : '修改'}</button>
+            </div>
           </div>
-          <input id="capAnsInput" type="text" value="${escapeHtml(c.answerKey)}"
-                 class="sub-glass w-full px-3 py-2 rounded-[16px] text-xs focus:outline-none" placeholder="填入答案或关键得分步" />
+          <div id="capAnsPreview" class="sub-glass p-3 rounded-[16px] text-xs bg-white/75 math-prose overflow-x-auto cursor-pointer">${c.answerKey ? renderAnswerKey(c.answerKey) : '<span style="color:var(--p-muted)">暂无答案，点击填写答案或关键得分步</span>'}</div>
+          <textarea id="capAnsInput" rows="4" class="${c.isManualEntry || !c.answerKey.trim() ? '' : 'hidden '}sub-glass w-full p-3 rounded-[16px] text-xs leading-relaxed font-mono focus:outline-none" placeholder="支持按小问分组：&#10;【答案】最终结果&#10;【思路】1~2句关键思路">${escapeHtml(c.answerKey)}</textarea>
         </div>
 
         <!-- 配图离线扫描漂白 + 白色画笔 -->
@@ -1208,13 +1562,31 @@ function renderCapture(container: HTMLElement): void {
 
         <button id="btnSaveMistake" class="m3-btn w-full py-3 rounded-full text-white text-xs font-bold shadow-md"
                 style="background:linear-gradient(135deg, var(--p-accent), var(--p-accent-2))">
-          ${isCrossSubject ? `确认存入「${escapeHtml(targetSubj.name)}」待打池` : '确认存入「新拍待打」池'}
+          ${
+            isEditingBatch
+              ? '保存并返回清单'
+              : isCrossSubject
+              ? `确认存入「${escapeHtml(targetSubj.name)}」待打池`
+              : '确认存入「新拍待打」池'
+          }
         </button>
+        ${
+          canSingleSupplement
+            ? `<button id="btnSingleSupplement" class="m3-btn sub-glass w-full py-2 rounded-full text-xs font-semibold" style="color:var(--p-accent)">
+                这张图还有漏题？从原图补框 1 题
+              </button>`
+            : ''
+        }
       </section>
     `;
 
     container.querySelector('#btnRecap')?.addEventListener('click', () => {
-      resetCapture();
+      if (isEditingBatch) {
+        c.editingBatchItemId = undefined;
+        c.step = 'batch';
+      } else {
+        resetCapture();
+      }
       renderApp();
     });
     container.querySelector('#btnRevertSubject')?.addEventListener('click', () => {
@@ -1230,6 +1602,12 @@ function renderCapture(container: HTMLElement): void {
     });
     const stemInput = container.querySelector('#capStemInput') as HTMLTextAreaElement;
     const stemPreview = container.querySelector('#capStemPreview') as HTMLElement;
+    const toggleStemBtn = container.querySelector('#btnToggleStemEdit') as HTMLButtonElement | null;
+    toggleStemBtn?.addEventListener('click', () => {
+      const hidden = stemInput.classList.toggle('hidden');
+      toggleStemBtn.textContent = hidden ? '微调文字' : '收起编辑';
+      if (!hidden) stemInput.focus();
+    });
     stemInput?.addEventListener('input', () => {
       c.stemLatex = stemInput.value;
       stemPreview.innerHTML = c.stemLatex
@@ -1252,11 +1630,27 @@ function renderCapture(container: HTMLElement): void {
         targetSubjId
       );
     });
-    const ansInput = container.querySelector('#capAnsInput') as HTMLInputElement;
+    const ansInput = container.querySelector('#capAnsInput') as HTMLTextAreaElement;
+    const ansPreview = container.querySelector('#capAnsPreview') as HTMLElement;
     const ansBadge = container.querySelector('#capAnsBadge') as HTMLElement;
+    const toggleAnsBtn = container.querySelector('#btnToggleAnsEdit') as HTMLButtonElement | null;
+    const setAnsEditorOpen = (open: boolean) => {
+      ansInput.classList.toggle('hidden', !open);
+      if (toggleAnsBtn) toggleAnsBtn.textContent = open ? '收起' : '修改';
+      if (open) ansInput.focus();
+    };
+    toggleAnsBtn?.addEventListener('click', () => {
+      setAnsEditorOpen(ansInput.classList.contains('hidden'));
+    });
+    ansPreview?.addEventListener('click', () => {
+      if (ansInput.classList.contains('hidden')) setAnsEditorOpen(true);
+    });
     ansInput?.addEventListener('input', () => {
       c.answerKey = ansInput.value;
       c.answerManual = true;
+      ansPreview.innerHTML = c.answerKey
+        ? renderAnswerKey(c.answerKey)
+        : '<span style="color:var(--p-muted)">暂无答案，点击填写答案或关键得分步</span>';
       ansBadge.textContent = '标准答案';
       ansBadge.style.background = 'var(--p-ok-soft)';
       ansBadge.style.color = 'var(--p-ok)';
@@ -1282,9 +1676,44 @@ function renderCapture(container: HTMLElement): void {
       c.diagramImage = undefined;
       renderApp();
     });
+    container.querySelector('#btnSingleSupplement')?.addEventListener('click', () => {
+      const src = c.rawImage ?? c.croppedImage;
+      if (!src) return;
+      openCropModal({
+        imageDataUrl: src,
+        title: '框选漏掉的那 1 道题',
+        subtitle: '拖动四个角圆点，只框住漏掉的那 1 道题',
+        confirmText: '识别这 1 题',
+        defaultFull: false,
+        onConfirm: (cropped) => {
+          void runSupplementCropRecognition(cropped, 'done');
+        },
+      });
+    });
     container.querySelector('#btnSaveMistake')?.addEventListener('click', async () => {
       if (!c.stemLatex.trim()) {
         showToast('题干不能为空');
+        return;
+      }
+      if (isEditingBatch && c.batchItems) {
+        const idx = c.batchItems.findIndex((x) => x.id === c.editingBatchItemId);
+        if (idx >= 0) {
+          c.batchItems[idx] = {
+            ...c.batchItems[idx],
+            stemLatex: c.stemLatex.trim(),
+            qType: c.qType,
+            kpIds: [...c.kpIds],
+            answerKey: c.answerKey.trim() || '（待补充答案）',
+            answerManual: c.answerManual,
+            diagramImage: c.diagramImage,
+            targetSubjectId: c.targetSubjectId ?? appState.settings.currentSubject,
+            autoSwitchedFrom: c.autoSwitchedFrom,
+          };
+        }
+        c.editingBatchItemId = undefined;
+        c.step = 'batch';
+        showToast('已更新该题内容');
+        renderApp();
         return;
       }
       const saveSubjId = c.targetSubjectId ?? appState.settings.currentSubject;
@@ -1369,7 +1798,9 @@ function renderCapture(container: HTMLElement): void {
                   : q.status === 'recognizing'
                   ? '后台识别中…'
                   : q.status === 'ready'
-                  ? `待确认 · ${q.elapsedSec ?? ''}s`
+                  ? q.batchItems && q.batchItems.length >= 2
+                    ? `待确认 · ${q.batchItems.length}题`
+                    : `待确认 · ${q.elapsedSec ?? ''}s`
                   : '识别失败';
               const statusColor =
                 q.status === 'ready'
@@ -1420,7 +1851,7 @@ function renderCapture(container: HTMLElement): void {
         </div>
         <div class="text-xs font-semibold">对着孩子试卷上的错题拍照</div>
         <div class="text-[11px] leading-relaxed" style="color:var(--p-muted)">
-          拍完可框选单道题。自动忽略黑笔草稿与红笔批改，自动识别所属学科并精准匹配本地知识点。
+          按快门即拍即识，无需二次确认；有红蓝批改时优先挑出错题，有漏题可从原图补框。
         </div>
       </div>
 
@@ -1457,39 +1888,31 @@ function renderCapture(container: HTMLElement): void {
   const handleImagePick = async (src: 'camera' | 'gallery') => {
     const img = await pickImageFromDevice(src);
     if (!img) return;
-    openCropModal({
-      imageDataUrl: img,
-      onConfirm: (cropped) => {
-        appState.capture.rawImage = img;
-        appState.capture.croppedImage = cropped;
-        appState.capture.draftId = undefined;
-        void runRecognition(cropped);
-      },
-    });
+    appState.capture.rawImage = img;
+    appState.capture.croppedImage = img;
+    appState.capture.draftId = undefined;
+    appState.capture.batchItems = undefined;
+    appState.capture.batchMarkStrategy = undefined;
+    appState.capture.editingBatchItemId = undefined;
+    void runRecognition(img, { singleOnly: false });
   };
 
   const handleQueuePick = async (src: 'camera' | 'gallery' = 'camera') => {
     const img = await pickImageFromDevice(src);
     if (!img) return;
-    openCropModal({
-      imageDataUrl: img,
-      title: '框选后加入后台识别队列',
-      onConfirm: (cropped) => {
-        const curSubj = getCurrentSubject();
-        appState.captureQueue.push({
-          id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          rawImage: img,
-          croppedImage: cropped,
-          origSubjectId: curSubj.id,
-          origSubjectName: curSubj.name,
-          grade: appState.settings.currentGrade,
-          status: 'queued',
-        });
-        showToast('已加入后台队列，可继续连拍下一题');
-        renderApp();
-        void processCaptureQueue();
-      },
+    const curSubj = getCurrentSubject();
+    appState.captureQueue.push({
+      id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      rawImage: img,
+      croppedImage: img,
+      origSubjectId: curSubj.id,
+      origSubjectName: curSubj.name,
+      grade: appState.settings.currentGrade,
+      status: 'queued',
     });
+    showToast('已加入后台队列，可继续拍下一张');
+    renderApp();
+    void processCaptureQueue();
   };
 
   container.querySelector('#btnTakePhoto')?.addEventListener('click', () => void handleImagePick('camera'));
@@ -1562,7 +1985,7 @@ function renderCapture(container: HTMLElement): void {
       appState.capture.rawImage = draft.rawImageDataUrl;
       appState.capture.croppedImage = draft.rawImageDataUrl;
       appState.capture.draftId = draft.id;
-      void runRecognition(draft.rawImageDataUrl);
+      void runRecognition(draft.rawImageDataUrl, { singleOnly: false });
     });
   });
 
@@ -1580,6 +2003,25 @@ function renderCapture(container: HTMLElement): void {
 function openQueueItemForReview(queueId: string): void {
   const q = appState.captureQueue.find((x) => x.id === queueId);
   if (!q || q.status !== 'ready') return;
+  if (q.batchItems && q.batchItems.length >= 2) {
+    appState.capture = {
+      step: 'batch',
+      rawImage: q.rawImage,
+      croppedImage: q.croppedImage,
+      activeQueueItemId: q.id,
+      origSubjectId: q.origSubjectId,
+      targetSubjectId: q.origSubjectId,
+      stemLatex: '',
+      qType: 'solve',
+      kpIds: [],
+      answerKey: '',
+      answerManual: false,
+      batchItems: q.batchItems.map((it) => ({ ...it, kpIds: [...it.kpIds] })),
+      batchMarkStrategy: q.markStrategy,
+      elapsedSec: q.elapsedSec,
+    };
+    return;
+  }
   appState.capture = {
     step: 'done',
     rawImage: q.rawImage,
@@ -1587,6 +2029,7 @@ function openQueueItemForReview(queueId: string): void {
     activeQueueItemId: q.id,
     origSubjectId: q.origSubjectId,
     targetSubjectId: q.targetSubjectId ?? q.origSubjectId,
+    questionNo: q.questionNo,
     stemLatex: q.stemLatex ?? '',
     qType: q.qType ?? 'solve',
     kpIds: q.kpIds ? [...q.kpIds] : [],
@@ -1598,18 +2041,18 @@ function openQueueItemForReview(queueId: string): void {
   };
 }
 
-async function recognizeOnePhoto(
+async function recognizePhotoQuestions(
   imageDataUrl: string,
   origSubj: SubjectConfig,
   grade: Grade,
-  onStage?: (msg: string) => void
+  options?: {
+    singleOnly?: boolean;
+    rawImage?: string;
+    onStage?: (msg: string) => void;
+  }
 ): Promise<{
-  stemLatex: string;
-  qType: QuestionType;
-  kpIds: string[];
-  answerKey: string;
-  targetSubjectId: string;
-  autoSwitchedFrom?: string;
+  items: BatchRecognizedItem[];
+  markStrategy?: PageMarkStrategy;
 }> {
   const availableSubjects = appState.subjects
     .filter((s) => s.available)
@@ -1617,55 +2060,82 @@ async function recognizeOnePhoto(
   const origKps = appState.knowledgePoints.filter(
     (k) => k.subject === origSubj.id && k.grade <= grade
   );
-  const res = await recognizeMistakeWithLLM({
+  const res = await recognizeMistakesFromPageWithLLM({
     settings: appState.settings,
     currentSubjectId: origSubj.id,
     subjectName: origSubj.name,
     availableSubjects,
     imageDataUrl,
+    singleOnly: options?.singleOnly,
     availableKps:
       origKps.length > 0
         ? origKps
         : appState.knowledgePoints.filter((k) => k.subject === origSubj.id),
   });
 
-  let finalKpIds = res.kpIds;
-  let targetSubjectId = origSubj.id;
-  let autoSwitchedFrom: string | undefined;
+  const now = Date.now();
+  const items: BatchRecognizedItem[] = res.questions.map((q, idx) => ({
+    id: `bi_${now}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+    checked: true,
+    questionNo: q.questionNo,
+    rawImage: options?.rawImage ?? imageDataUrl,
+    croppedImage: imageDataUrl,
+    origSubjectId: origSubj.id,
+    targetSubjectId:
+      q.detectedSubject &&
+      appState.subjects.some((s) => s.id === q.detectedSubject && s.available)
+        ? q.detectedSubject
+        : origSubj.id,
+    stemLatex: q.stemLatex,
+    qType: q.qType,
+    kpIds: [...q.kpIds],
+    answerKey: q.answerKey,
+    answerManual: false,
+  }));
 
-  if (res.detectedSubject && res.detectedSubject !== origSubj.id) {
-    const targetSubj = appState.subjects.find(
-      (s) => s.id === res.detectedSubject && s.available
-    );
-    if (targetSubj) {
-      onStage?.(`识别为「${targetSubj.name}」，正在匹配知识点...`);
-      const visTargetKps = appState.knowledgePoints.filter(
-        (k) => k.subject === targetSubj.id && k.grade <= grade
-      );
-      const targetKps =
-        visTargetKps.length > 0
-          ? visTargetKps
-          : appState.knowledgePoints.filter((k) => k.subject === targetSubj.id);
-      finalKpIds = await matchKpsForSubjectWithLLM({
-        settings: appState.settings,
-        subjectName: targetSubj.name,
-        stemLatex: res.stemLatex,
-        answerKey: res.answerKey,
-        availableKps: targetKps,
-      });
-      targetSubjectId = targetSubj.id;
-      autoSwitchedFrom = origSubj.name;
+  // Group cross-subject items and batch-match KPs once per detected subject
+  const crossGroups = new Map<string, number[]>();
+  items.forEach((it, idx) => {
+    if (it.targetSubjectId !== origSubj.id) {
+      const list = crossGroups.get(it.targetSubjectId) ?? [];
+      list.push(idx);
+      crossGroups.set(it.targetSubjectId, list);
     }
+  });
+
+  for (const [targetSubjId, indices] of crossGroups.entries()) {
+    const targetSubj = appState.subjects.find(
+      (s) => s.id === targetSubjId && s.available
+    );
+    if (!targetSubj) continue;
+    options?.onStage?.(
+      indices.length > 1
+        ? `识别为「${targetSubj.name}」，正在批量匹配 ${indices.length} 题知识点...`
+        : `识别为「${targetSubj.name}」，正在匹配知识点...`
+    );
+    const visTargetKps = appState.knowledgePoints.filter(
+      (k) => k.subject === targetSubj.id && k.grade <= grade
+    );
+    const targetKps =
+      visTargetKps.length > 0
+        ? visTargetKps
+        : appState.knowledgePoints.filter((k) => k.subject === targetSubj.id);
+    const kpLists = await matchKpsBatchForSubjectWithLLM({
+      settings: appState.settings,
+      subjectName: targetSubj.name,
+      items: indices.map((idx) => ({
+        stemLatex: items[idx].stemLatex,
+        answerKey: items[idx].answerKey,
+      })),
+      availableKps: targetKps,
+    });
+    indices.forEach((itemIdx, pos) => {
+      items[itemIdx].kpIds = kpLists[pos] ?? [];
+      items[itemIdx].autoSwitchedFrom = origSubj.name;
+    });
   }
 
-  return {
-    stemLatex: res.stemLatex,
-    qType: res.qType,
-    kpIds: finalKpIds,
-    answerKey: res.answerKey,
-    targetSubjectId,
-    autoSwitchedFrom,
-  };
+  return { items, markStrategy: res.markStrategy };
 }
 
 async function processCaptureQueue(): Promise<void> {
@@ -1681,15 +2151,27 @@ async function processCaptureQueue(): Promise<void> {
         appState.subjects.find((s) => s.id === next.origSubjectId) ?? getCurrentSubject();
       const t0 = performance.now();
       try {
-        const out = await recognizeOnePhoto(next.croppedImage, origSubj, next.grade);
+        const res = await recognizePhotoQuestions(next.croppedImage, origSubj, next.grade, {
+          singleOnly: false,
+          rawImage: next.rawImage,
+        });
         next.status = 'ready';
-        next.stemLatex = out.stemLatex;
-        next.qType = out.qType;
-        next.kpIds = out.kpIds;
-        next.answerKey = out.answerKey;
-        next.targetSubjectId = out.targetSubjectId;
-        next.autoSwitchedFrom = out.autoSwitchedFrom;
         next.elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
+        next.markStrategy = res.markStrategy;
+        if (res.items.length >= 2) {
+          next.batchItems = res.items;
+          next.stemLatex = `共 ${res.items.length} 道题，点确认核对`;
+        } else {
+          const single = res.items[0];
+          next.batchItems = undefined;
+          next.questionNo = single.questionNo;
+          next.stemLatex = single.stemLatex;
+          next.qType = single.qType;
+          next.kpIds = single.kpIds;
+          next.answerKey = single.answerKey;
+          next.targetSubjectId = single.targetSubjectId;
+          next.autoSwitchedFrom = single.autoSwitchedFrom;
+        }
       } catch (err) {
         next.status = 'error';
         next.errorMsg = err instanceof Error ? err.message : '识别失败';
@@ -1701,7 +2183,77 @@ async function processCaptureQueue(): Promise<void> {
   }
 }
 
-async function runRecognition(imageDataUrl: string): Promise<void> {
+async function runSupplementCropRecognition(
+  croppedDataUrl: string,
+  returnStep: 'batch' | 'done'
+): Promise<void> {
+  const c = appState.capture;
+  const origSubjId = c.origSubjectId ?? appState.settings.currentSubject;
+  const origSubj =
+    appState.subjects.find((s) => s.id === origSubjId) ?? getCurrentSubject();
+
+  // Preserve current single item before entering loading if coming from single 'done' view
+  const prevBatchSnapshot: BatchRecognizedItem[] =
+    returnStep === 'batch' && c.batchItems
+      ? c.batchItems
+      : [
+          {
+            id: `bi_${Date.now()}_0_${Math.random().toString(36).slice(2, 6)}`,
+            checked: true,
+            questionNo: c.questionNo,
+            rawImage: c.rawImage,
+            croppedImage: c.croppedImage,
+            diagramImage: c.diagramImage,
+            origSubjectId: origSubj.id,
+            targetSubjectId: c.targetSubjectId ?? origSubj.id,
+            autoSwitchedFrom: c.autoSwitchedFrom,
+            stemLatex: c.stemLatex,
+            qType: c.qType,
+            kpIds: [...c.kpIds],
+            answerKey: c.answerKey,
+            answerManual: c.answerManual,
+          },
+        ];
+
+  appState.capture.step = 'loading';
+  appState.capture.loadingStage = '正在补框识别漏掉的 1 题...';
+  renderApp();
+
+  try {
+    const res = await recognizePhotoQuestions(
+      croppedDataUrl,
+      origSubj,
+      appState.settings.currentGrade,
+      {
+        singleOnly: true,
+        rawImage: c.rawImage ?? croppedDataUrl,
+        onStage: (stage) => {
+          appState.capture.loadingStage = stage;
+          renderApp();
+        },
+      }
+    );
+    const added = res.items[0];
+    appState.capture = {
+      ...appState.capture,
+      step: 'batch',
+      loadingStage: undefined,
+      origSubjectId: origSubj.id,
+      batchItems: [...prevBatchSnapshot, added],
+    };
+    showToast('已补录 1 题到清单');
+  } catch (err) {
+    appState.capture.step = returnStep;
+    appState.capture.loadingStage = undefined;
+    showToast(err instanceof Error ? err.message : '补框识别失败，已保留原内容');
+  }
+  renderApp();
+}
+
+async function runRecognition(
+  imageDataUrl: string,
+  options?: { singleOnly?: boolean }
+): Promise<void> {
   appState.capture.step = 'loading';
   appState.capture.errorMsg = undefined;
   appState.capture.loadingStage = undefined;
@@ -1710,31 +2262,57 @@ async function runRecognition(imageDataUrl: string): Promise<void> {
   const t0 = performance.now();
   const origSubj = getCurrentSubject();
   try {
-    const out = await recognizeOnePhoto(
+    const res = await recognizePhotoQuestions(
       imageDataUrl,
       origSubj,
       appState.settings.currentGrade,
-      (stage) => {
-        appState.capture.loadingStage = stage;
-        renderApp();
+      {
+        singleOnly: options?.singleOnly ?? false,
+        rawImage: appState.capture.rawImage ?? imageDataUrl,
+        onStage: (stage) => {
+          appState.capture.loadingStage = stage;
+          renderApp();
+        },
       }
     );
-    appState.capture = {
-      ...appState.capture,
-      step: 'done',
-      origSubjectId: origSubj.id,
-      targetSubjectId: out.targetSubjectId,
-      isManualEntry: false,
-      stemLatex: out.stemLatex,
-      qType: out.qType,
-      kpIds: out.kpIds,
-      answerKey: out.answerKey,
-      answerManual: false,
-      isDemo: false,
-      loadingStage: undefined,
-      autoSwitchedFrom: out.autoSwitchedFrom,
-      elapsedSec: ((performance.now() - t0) / 1000).toFixed(1),
-    };
+    const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
+    if (res.items.length >= 2) {
+      appState.capture = {
+        ...appState.capture,
+        step: 'batch',
+        origSubjectId: origSubj.id,
+        targetSubjectId: origSubj.id,
+        isManualEntry: false,
+        isDemo: false,
+        loadingStage: undefined,
+        batchItems: res.items,
+        batchMarkStrategy: res.markStrategy,
+        editingBatchItemId: undefined,
+        elapsedSec,
+      };
+    } else {
+      const single = res.items[0];
+      appState.capture = {
+        ...appState.capture,
+        step: 'done',
+        origSubjectId: origSubj.id,
+        targetSubjectId: single.targetSubjectId,
+        isManualEntry: false,
+        questionNo: single.questionNo,
+        stemLatex: single.stemLatex,
+        qType: single.qType,
+        kpIds: single.kpIds,
+        answerKey: single.answerKey,
+        answerManual: false,
+        isDemo: false,
+        loadingStage: undefined,
+        autoSwitchedFrom: single.autoSwitchedFrom,
+        batchItems: undefined,
+        batchMarkStrategy: undefined,
+        editingBatchItemId: undefined,
+        elapsedSec,
+      };
+    }
   } catch (err) {
     appState.capture.step = 'error';
     appState.capture.loadingStage = undefined;
@@ -2249,9 +2827,12 @@ function openGradePaperSheet(paperId: string): void {
                     ${isWrong ? (willBeStubborn ? '✕ 依然错（进老大难）' : '✕ 依然错（标红待复练，再错进老大难）') : '✓ 做对了（消灭）'}
                   </span>
                 </div>
-                <div class="text-[11px]" style="color:var(--p-muted)">
-                  答案：${renderMixedLatex(m.answerKey)}
-                  <span class="ml-1 opacity-75">[${m.answerSource === 'manual' ? '标准' : 'AI参考'}]</span>
+                <div class="text-[11px] pt-1 space-y-1">
+                  <div class="flex items-center justify-between gap-2" style="color:var(--p-muted)">
+                    <span>参考核对</span>
+                    <span class="opacity-75">[${m.answerSource === 'manual' ? '标准答案' : 'AI参考'}]</span>
+                  </div>
+                  ${renderAnswerKey(m.answerKey)}
                 </div>
               </button>
               <div class="px-3 pb-2 flex justify-end">
@@ -2365,13 +2946,15 @@ function openEditMistakeSheet(mistakeId: string, existingDraft?: EditMistakeDraf
 
   const body = `
     <div id="editRawImgSlot"></div>
-    <div class="space-y-1">
+    <div class="space-y-1.5">
       <div style="color:var(--p-muted)">题干（含 LaTeX 公式）</div>
-      <textarea id="editStem" rows="3" class="sub-glass w-full p-2.5 rounded-[14px] text-xs font-mono">${escapeHtml(draft.stem)}</textarea>
+      <div id="editStemPreview" class="sub-glass p-2.5 rounded-[14px] text-xs bg-white/75 math-prose overflow-x-auto">${draft.stem ? renderMixedLatex(draft.stem) : '<span style="color:var(--p-muted)">题干预览区</span>'}</div>
+      <textarea id="editStem" rows="3" class="sub-glass w-full p-2.5 rounded-[14px] text-xs leading-relaxed font-mono">${escapeHtml(draft.stem)}</textarea>
     </div>
-    <div class="space-y-1">
+    <div class="space-y-1.5">
       <div style="color:var(--p-muted)">参考答案（修改后标为标准答案）</div>
-      <input id="editAns" type="text" value="${escapeHtml(draft.ans)}" class="sub-glass w-full px-3 py-2 rounded-[14px] text-xs" />
+      <div id="editAnsPreview" class="sub-glass p-2.5 rounded-[14px] text-xs bg-white/75 math-prose overflow-x-auto">${draft.ans ? renderAnswerKey(draft.ans) : '<span style="color:var(--p-muted)">答案预览区</span>'}</div>
+      <textarea id="editAns" rows="4" class="sub-glass w-full p-2.5 rounded-[14px] text-xs leading-relaxed font-mono" placeholder="支持按小问分组：&#10;【答案】最终结果&#10;【思路】1~2句关键思路">${escapeHtml(draft.ans)}</textarea>
     </div>
     <div class="space-y-1">
       <div style="color:var(--p-muted)">所属年级</div>
@@ -2415,12 +2998,20 @@ function openEditMistakeSheet(mistakeId: string, existingDraft?: EditMistakeDraf
     });
 
     const stemEl = el.querySelector('#editStem') as HTMLTextAreaElement;
-    const ansEl = el.querySelector('#editAns') as HTMLInputElement;
+    const stemPreviewEl = el.querySelector('#editStemPreview') as HTMLElement;
+    const ansEl = el.querySelector('#editAns') as HTMLTextAreaElement;
+    const ansPreviewEl = el.querySelector('#editAnsPreview') as HTMLElement;
     stemEl.addEventListener('input', () => {
       draft.stem = stemEl.value;
+      stemPreviewEl.innerHTML = draft.stem
+        ? renderMixedLatex(draft.stem)
+        : '<span style="color:var(--p-muted)">题干预览区</span>';
     });
     ansEl.addEventListener('input', () => {
       draft.ans = ansEl.value;
+      ansPreviewEl.innerHTML = draft.ans
+        ? renderAnswerKey(draft.ans)
+        : '<span style="color:var(--p-muted)">答案预览区</span>';
     });
 
     el.querySelectorAll('[data-edit-grade]').forEach((btn) => {
@@ -2543,8 +3134,11 @@ function openPrintPreviewSheet(items: MistakeItem[]): void {
               ${items
                 .map(
                   (m, i) => `
-                  <div class="flex items-baseline justify-between gap-2 leading-relaxed">
-                    <span><span class="font-bold">${i + 1}.</span> ${renderMixedLatex(m.answerKey)}</span>
+                  <div class="flex items-start justify-between gap-2 leading-relaxed pt-1 border-t border-slate-100 first:border-t-0 first:pt-0">
+                    <div class="flex items-start gap-1.5 flex-1 min-w-0">
+                      <span class="font-bold shrink-0">${i + 1}.</span>
+                      <div class="flex-1 min-w-0">${renderAnswerKey(m.answerKey)}</div>
+                    </div>
                     <span class="text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
                       m.answerSource === 'manual' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
                     }">${m.answerSource === 'manual' ? '标准答案' : 'AI参考'}</span>
@@ -2744,7 +3338,7 @@ function openSettingsSheet(): void {
     </div>
 
     <div class="pt-2 text-center text-[11px]" style="color:var(--p-muted)">
-      高中错题学情 v1.3.0 · 全九科(江苏) 离线学情版
+      高中错题学情 v1.4.0 · 全九科(江苏) 离线学情版
     </div>
   `;
 
@@ -2843,6 +3437,73 @@ function openSettingsSheet(): void {
     });
   });
 }
+
+// ==================== Hardware Back Button Handling ====================
+declare global {
+  interface Window {
+    __handleHardwareBack?: () => boolean;
+  }
+}
+
+let lastBackPressAt = 0;
+
+window.__handleHardwareBack = () => {
+  const cropCancel = document.getElementById('cropCancel');
+  if (cropCancel) {
+    cropCancel.click();
+    return true;
+  }
+
+  const diagCancel = document.getElementById('diagCancel');
+  if (diagCancel) {
+    diagCancel.click();
+    return true;
+  }
+
+  if (document.getElementById('sheetOverlay')) {
+    closeSheet();
+    return true;
+  }
+
+  if (appState.tab === 'capture') {
+    const c = appState.capture;
+    if (c.step === 'done' && c.editingBatchItemId) {
+      c.editingBatchItemId = undefined;
+      c.step = 'batch';
+      renderApp();
+      return true;
+    }
+    if (
+      c.step === 'error' ||
+      c.step === 'done' ||
+      c.step === 'batch' ||
+      c.step === 'saved'
+    ) {
+      resetCapture();
+      renderApp();
+      return true;
+    }
+    if (c.step === 'loading') {
+      showToast('正在识别中，请稍候…');
+      return true;
+    }
+  }
+
+  if (appState.tab !== 'dashboard') {
+    appState.tab = 'dashboard';
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    renderApp();
+    return true;
+  }
+
+  const now = Date.now();
+  if (now - lastBackPressAt < 2000) {
+    return false;
+  }
+  lastBackPressAt = now;
+  showToast('再按一次返回键退出应用');
+  return true;
+};
 
 // ==================== Bootstrap ====================
 async function boot(): Promise<void> {

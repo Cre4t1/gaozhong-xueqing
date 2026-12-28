@@ -9,23 +9,39 @@ import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 export function openCropModal(params: {
   imageDataUrl: string;
   title?: string;
+  subtitle?: string;
+  confirmText?: string;
+  defaultFull?: boolean;
   onConfirm: (croppedDataUrl: string) => void;
 }): void {
   const safeImageUrl = sanitizeImageDataUrl(params.imageDataUrl);
   if (!safeImageUrl) return;
+  const isDefaultFull = Boolean(params.defaultFull);
+  const initialRect = isDefaultFull
+    ? { x: 0.02, y: 0.02, w: 0.96, h: 0.96 }
+    : { x: 0.04, y: 0.08, w: 0.92, h: 0.84 };
+  const modalTitle =
+    params.title ?? (isDefaultFull ? '确认拍题范围（支持多题同拍）' : '框选单道错题');
+  const modalSubtitle =
+    params.subtitle ??
+    (isDefaultFull
+      ? '可直接整页识别多道错题；若只想拍 1 题，拖动四角框住即可'
+      : '拖动四个角圆点框住目标区域，避开多余题目');
+  const confirmText = params.confirmText ?? (isDefaultFull ? '开始识别' : '确认裁剪');
+
   lockBodyScroll();
   const overlay = document.createElement('div');
   overlay.className = 'fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex flex-col safe-top overscroll-contain touch-none';
   overlay.innerHTML = `
     <div class="px-4 py-3 flex items-center justify-between text-white shrink-0">
       <button id="cropCancel" class="text-xs px-3 py-1.5 rounded-full bg-white/15">取消</button>
-      <div class="text-sm font-bold">${escapeHtml(params.title ?? '框选单道错题')}</div>
+      <div class="text-sm font-bold">${escapeHtml(modalTitle)}</div>
       <button id="cropReset" class="text-xs px-3 py-1.5 rounded-full bg-white/15">全图</button>
     </div>
     <div class="flex-1 flex items-center justify-center p-4 overflow-hidden">
       <div id="cropWrap" class="relative max-w-full max-h-full select-none touch-none">
         <img id="cropImg" src="${safeImageUrl}" class="max-w-full max-h-[65vh] block rounded-lg pointer-events-none" />
-        <div id="cropBox" class="absolute border-2 border-blue-400 rounded-md" style="box-shadow:0 0 0 9999px rgba(0,0,0,0.45); left:4%; top:8%; width:92%; height:84%;">
+        <div id="cropBox" class="absolute border-2 border-blue-400 rounded-md" style="box-shadow:0 0 0 9999px rgba(0,0,0,0.45); left:${initialRect.x * 100}%; top:${initialRect.y * 100}%; width:${initialRect.w * 100}%; height:${initialRect.h * 100}%;">
           <div data-handle="nw" class="absolute -left-2 -top-2 w-5 h-5 rounded-full bg-white border-2 border-blue-500"></div>
           <div data-handle="ne" class="absolute -right-2 -top-2 w-5 h-5 rounded-full bg-white border-2 border-blue-500"></div>
           <div data-handle="sw" class="absolute -left-2 -bottom-2 w-5 h-5 rounded-full bg-white border-2 border-blue-500"></div>
@@ -34,9 +50,9 @@ export function openCropModal(params: {
       </div>
     </div>
     <div class="p-4 pb-6 text-center space-y-2 shrink-0">
-      <div class="text-xs text-white/75">拖动四个角圆点框住目标区域，避开多余题目</div>
+      <div class="text-xs text-white/75">${escapeHtml(modalSubtitle)}</div>
       <button id="cropDone" class="w-full max-w-xs py-3 rounded-full text-sm font-bold text-white shadow-lg" style="background:linear-gradient(135deg,#2563eb,#6366f1)">
-        确认裁剪
+        ${escapeHtml(confirmText)}
       </button>
     </div>
   `;
@@ -44,7 +60,7 @@ export function openCropModal(params: {
 
   const box = overlay.querySelector('#cropBox') as HTMLDivElement;
   const wrap = overlay.querySelector('#cropWrap') as HTMLDivElement;
-  let rect = { x: 0.04, y: 0.08, w: 0.92, h: 0.84 };
+  let rect = { ...initialRect };
 
   const applyRect = () => {
     box.style.left = `${rect.x * 100}%`;
@@ -103,7 +119,15 @@ export function openCropModal(params: {
     applyRect();
   });
   overlay.querySelector('#cropDone')!.addEventListener('click', async () => {
-    const cropped = await cropImageNormalized(params.imageDataUrl, rect);
+    const useOriginal =
+      isDefaultFull &&
+      rect.x <= 0.025 &&
+      rect.y <= 0.025 &&
+      rect.w >= 0.95 &&
+      rect.h >= 0.95;
+    const cropped = useOriginal
+      ? safeImageUrl
+      : await cropImageNormalized(params.imageDataUrl, rect);
     overlay.remove();
     unlockBodyScroll();
     params.onConfirm(cropped);

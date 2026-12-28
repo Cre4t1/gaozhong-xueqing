@@ -8,7 +8,7 @@ import {
   type PaperMode,
   type QuestionType,
 } from '../types/models';
-import { escapeHtml, renderMixedLatex } from '../utils/latex';
+import { escapeHtml, renderAnswerKey, renderMixedLatex } from '../utils/latex';
 import { sanitizeImageDataUrl } from '../utils/sanitize';
 
 interface NativePrintPluginInterface {
@@ -108,9 +108,11 @@ export function buildPrintableExamHtml(params: {
               (m, i) => `
               <div class="ans-row">
                 <div class="ans-main">
-                  <span class="ans-num">${i + 1}.</span>
-                  <span class="ans-type">[${QUESTION_TYPE_META[m.qType].shortLabel}]</span>
-                  <span>${renderMixedLatex(m.answerKey)}</span>
+                  <div class="ans-meta">
+                    <span class="ans-num">${i + 1}.</span>
+                    <span class="ans-type">[${QUESTION_TYPE_META[m.qType].shortLabel}]</span>
+                  </div>
+                  <div class="ans-body">${renderAnswerKey(m.answerKey)}</div>
                 </div>
                 <span class="ans-badge ${m.answerSource === 'manual' ? 'manual' : 'ai'}">
                   ${m.answerSource === 'manual' ? '标准答案' : 'AI参考'}
@@ -196,8 +198,23 @@ export function buildPrintableExamHtml(params: {
     border-bottom: 1px dashed #e5e7eb;
     break-inside: avoid;
   }
-  .ans-num { font-weight: 700; margin-right: 4px; }
-  .ans-type { color: #6b7280; font-size: 12px; margin-right: 6px; }
+  .ans-main { display: flex; align-items: flex-start; gap: 6px; flex: 1; min-width: 0; }
+  .ans-meta { white-space: nowrap; flex-shrink: 0; }
+  .ans-body { flex: 1; min-width: 0; }
+  .ans-num { font-weight: 700; margin-right: 2px; }
+  .ans-type { color: #6b7280; font-size: 12px; }
+  .ans-structured { display: flex; flex-direction: column; gap: 4px; }
+  .ans-subq { font-size: 12px; font-weight: 700; color: #1d4ed8; }
+  .ans-subq-sep { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #e5e7eb; }
+  .ans-line { display: flex; align-items: flex-start; gap: 6px; }
+  .ans-tag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 99px; white-space: nowrap; flex-shrink: 0; margin-top: 2px; }
+  .ans-tag-answer { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .ans-tag-idea { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .ans-text { flex: 1; min-width: 0; line-height: 1.58; }
+  .ans-text-answer { font-weight: 600; color: #111827; }
+  .ans-text-idea { color: #4b5563; font-size: 12.5px; }
+  .ans-warn { background: #fffbeb; color: #b45309; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+  .ans-plain { line-height: 1.58; }
   .ans-badge {
     font-size: 11px;
     padding: 1px 7px;

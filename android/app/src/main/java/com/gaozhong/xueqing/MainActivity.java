@@ -6,7 +6,9 @@ import android.os.Bundle;
 import android.view.Display;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
 import com.getcapacitor.BridgeActivity;
 
@@ -16,6 +18,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativePrintPlugin.class);
         registerPlugin(ShareFilePlugin.class);
+        registerPlugin(FastCapturePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(
             this,
@@ -23,6 +26,24 @@ public class MainActivity extends BridgeActivity {
             SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         );
         enableHighRefreshRate();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    WebView webView = getBridge().getWebView();
+                    webView.evaluateJavascript(
+                        "(function(){ return window.__handleHardwareBack ? !!window.__handleHardwareBack() : false; })()",
+                        value -> {
+                            if (!"true".equals(value)) {
+                                finish();
+                            }
+                        }
+                    );
+                } else {
+                    finish();
+                }
+            }
+        });
     }
 
     @Override
