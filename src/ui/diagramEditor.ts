@@ -1,4 +1,6 @@
 import { bleachDocumentImage, cropImageNormalized, loadImage } from '../utils/imageEnhance';
+import { escapeHtml } from '../utils/latex';
+import { sanitizeImageDataUrl } from '../utils/sanitize';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 
 /**
@@ -9,18 +11,20 @@ export function openCropModal(params: {
   title?: string;
   onConfirm: (croppedDataUrl: string) => void;
 }): void {
+  const safeImageUrl = sanitizeImageDataUrl(params.imageDataUrl);
+  if (!safeImageUrl) return;
   lockBodyScroll();
   const overlay = document.createElement('div');
   overlay.className = 'fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex flex-col safe-top overscroll-contain touch-none';
   overlay.innerHTML = `
     <div class="px-4 py-3 flex items-center justify-between text-white shrink-0">
       <button id="cropCancel" class="text-xs px-3 py-1.5 rounded-full bg-white/15">取消</button>
-      <div class="text-sm font-bold">${params.title ?? '框选单道错题'}</div>
+      <div class="text-sm font-bold">${escapeHtml(params.title ?? '框选单道错题')}</div>
       <button id="cropReset" class="text-xs px-3 py-1.5 rounded-full bg-white/15">全图</button>
     </div>
     <div class="flex-1 flex items-center justify-center p-4 overflow-hidden">
       <div id="cropWrap" class="relative max-w-full max-h-full select-none touch-none">
-        <img id="cropImg" src="${params.imageDataUrl}" class="max-w-full max-h-[65vh] block rounded-lg pointer-events-none" />
+        <img id="cropImg" src="${safeImageUrl}" class="max-w-full max-h-[65vh] block rounded-lg pointer-events-none" />
         <div id="cropBox" class="absolute border-2 border-blue-400 rounded-md" style="box-shadow:0 0 0 9999px rgba(0,0,0,0.45); left:4%; top:8%; width:92%; height:84%;">
           <div data-handle="nw" class="absolute -left-2 -top-2 w-5 h-5 rounded-full bg-white border-2 border-blue-500"></div>
           <div data-handle="ne" class="absolute -right-2 -top-2 w-5 h-5 rounded-full bg-white border-2 border-blue-500"></div>
@@ -114,6 +118,8 @@ export function openDiagramEditorModal(params: {
   sourceImageDataUrl: string;
   onSave: (cleanedDataUrl: string) => void;
 }): void {
+  const safeSourceUrl = sanitizeImageDataUrl(params.sourceImageDataUrl);
+  if (!safeSourceUrl) return;
   lockBodyScroll();
   const overlay = document.createElement('div');
   overlay.className = 'fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex flex-col safe-top overscroll-contain touch-none';
@@ -168,7 +174,7 @@ export function openDiagramEditorModal(params: {
   };
 
   void (async () => {
-    const bleached = await bleachDocumentImage(params.sourceImageDataUrl);
+    const bleached = await bleachDocumentImage(safeSourceUrl);
     await drawDataUrl(bleached);
     isBleached = true;
   })();
@@ -226,7 +232,7 @@ export function openDiagramEditorModal(params: {
 
   overlay.querySelector('#diagBleach')!.addEventListener('click', async () => {
     pushHistory();
-    const cur = isBleached ? canvas.toDataURL('image/png') : params.sourceImageDataUrl;
+    const cur = isBleached ? canvas.toDataURL('image/png') : safeSourceUrl;
     const bleached = await bleachDocumentImage(cur);
     await drawDataUrl(bleached);
     isBleached = true;
@@ -234,7 +240,7 @@ export function openDiagramEditorModal(params: {
 
   overlay.querySelector('#diagReset')!.addEventListener('click', async () => {
     pushHistory();
-    await drawDataUrl(params.sourceImageDataUrl);
+    await drawDataUrl(safeSourceUrl);
     isBleached = false;
   });
 

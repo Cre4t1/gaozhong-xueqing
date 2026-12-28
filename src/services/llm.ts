@@ -17,23 +17,88 @@ function normalizeEndpoint(baseUrl: string): string {
   return `${trimmed}/chat/completions`;
 }
 
-function extractJsonObject(text: string): Record<string, unknown> {
+export function extractMessageContent(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && 'text' in part) {
+          return String((part as { text?: unknown }).text ?? '');
+        }
+        return '';
+      })
+      .join('');
+  }
+  return '';
+}
+
+function findFirstBalancedJsonObject(text: string): string | null {
+  let start = -1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (start < 0) {
+      if (ch === '{') {
+        start = i;
+        depth = 1;
+        inString = false;
+        escaped = false;
+      }
+      continue;
+    }
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        return text.slice(start, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
+export function extractJsonObject(text: string): Record<string, unknown> {
   const cleaned = text.trim();
   try {
-    return JSON.parse(cleaned);
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
   } catch {
-    // Strip markdown code fences if present
-    const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned);
-    if (fenceMatch) {
-      return JSON.parse(fenceMatch[1].trim());
-    }
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      return JSON.parse(cleaned.slice(start, end + 1));
-    }
-    throw new Error('模型返回内容不是合法 JSON，请重试或换用支持视觉的模型');
+    // fall through
   }
+  // Try markdown code fence first
+  const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned);
+  if (fenceMatch) {
+    const inner = fenceMatch[1].trim();
+    try {
+      return JSON.parse(inner) as Record<string, unknown>;
+    } catch {
+      const balanced = findFirstBalancedJsonObject(inner);
+      if (balanced) return JSON.parse(balanced) as Record<string, unknown>;
+    }
+  }
+  const balanced = findFirstBalancedJsonObject(cleaned);
+  if (balanced) {
+    return JSON.parse(balanced) as Record<string, unknown>;
+  }
+  throw new Error('模型返回内容不是合法 JSON，请重试或换用支持视觉的模型');
 }
 
 function sanitizeQuestionType(raw: unknown): QuestionType {
@@ -124,7 +189,7 @@ export async function recognizeMistakeWithLLM(params: {
       body: JSON.stringify({
         model: settings.apiModel.trim(),
         temperature: 0.1,
-        max_tokens: 1500,
+        max_tokens: 2500,
         messages: [
           { role: 'system', content: systemPrompt },
           {
@@ -153,10 +218,10 @@ export async function recognizeMistakeWithLLM(params: {
   }
 
   const data = (await resp.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ message?: { content?: unknown } }>;
   };
-  const content = data?.choices?.[0]?.message?.content;
-  if (!content) {
+  const content = extractMessageContent(data?.choices?.[0]?.message?.content);
+  if (!content.trim()) {
     throw new Error('模型未返回有效文本内容');
   }
 
@@ -236,10 +301,10 @@ export async function matchKpsForSubjectWithLLM(params: {
     });
     if (!resp.ok) return fallback;
     const data = (await resp.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{ message?: { content?: unknown } }>;
     };
-    const content = data?.choices?.[0]?.message?.content;
-    if (!content) return fallback;
+    const content = extractMessageContent(data?.choices?.[0]?.message?.content);
+    if (!content.trim()) return fallback;
     const parsed = extractJsonObject(content);
     const rawIds = Array.isArray(parsed.kp_ids) ? parsed.kp_ids.map(String) : [];
     const filtered = rawIds.filter((id) => validIdSet.has(id));
@@ -276,8 +341,8 @@ export async function testApiConnection(settings: AppSettings): Promise<string> 
       const txt = await resp.text().catch(() => '');
       throw new Error(`HTTP ${resp.status}：${txt.slice(0, 100)}`);
     }
-    const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return data?.choices?.[0]?.message?.content?.trim() || 'OK';
+    const data = (await resp.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
+    return extractMessageContent(data?.choices?.[0]?.message?.content).trim() || 'OK';
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new Error('连接超时（15秒），请检查接口地址和网络');

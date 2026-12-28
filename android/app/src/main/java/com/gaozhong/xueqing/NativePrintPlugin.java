@@ -15,8 +15,31 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "NativePrint")
 public class NativePrintPlugin extends Plugin {
-    // Hold reference while print job is active so GC does not destroy it prematurely
+    // Hold only the latest print WebView so GC does not destroy it mid-job; destroy on next job or plugin destroy
     private WebView activePrintWebView;
+
+    private void destroyActiveWebView() {
+        WebView old = activePrintWebView;
+        activePrintWebView = null;
+        if (old != null) {
+            try {
+                old.stopLoading();
+                old.destroy();
+            } catch (Exception ignored) {
+                // ignore WebView teardown errors
+            }
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(this::destroyActiveWebView);
+        } else {
+            destroyActiveWebView();
+        }
+        super.handleOnDestroy();
+    }
 
     @PluginMethod
     public void printHtml(PluginCall call) {
@@ -27,13 +50,21 @@ public class NativePrintPlugin extends Plugin {
             return;
         }
 
-        // Rewrite Capacitor localhost asset URLs to local file:///android_asset/public/ so fonts load offline
+        // Rewrite Capacitor localhost asset URLs (and dynamic localUrl) to file:///android_asset/public/ for offline fonts
         String normalizedHtml = html
             .replace("https://localhost/", "file:///android_asset/public/")
             .replace("http://localhost/", "file:///android_asset/public/");
+        if (getBridge() != null && getBridge().getLocalUrl() != null && !getBridge().getLocalUrl().isEmpty()) {
+            String base = getBridge().getLocalUrl();
+            if (!base.endsWith("/")) base = base + "/";
+            normalizedHtml = normalizedHtml.replace(base, "file:///android_asset/public/");
+        }
 
+        final String finalHtml = normalizedHtml;
         getActivity().runOnUiThread(() -> {
             try {
+                destroyActiveWebView();
+
                 WebView webView = new WebView(getContext());
                 webView.getSettings().setJavaScriptEnabled(false);
                 webView.getSettings().setAllowFileAccess(true);
@@ -55,6 +86,7 @@ public class NativePrintPlugin extends Plugin {
                         try {
                             PrintManager printManager = (PrintManager) getActivity().getSystemService(Context.PRINT_SERVICE);
                             if (printManager == null) {
+                                destroyActiveWebView();
                                 call.reject("当前设备不支持系统打印服务");
                                 return;
                             }
@@ -68,14 +100,16 @@ public class NativePrintPlugin extends Plugin {
                             ret.put("started", true);
                             call.resolve(ret);
                         } catch (Exception ex) {
+                            destroyActiveWebView();
                             call.reject("调起打印失败：" + ex.getMessage());
                         }
                     }
                 });
 
                 activePrintWebView = webView;
-                webView.loadDataWithBaseURL("file:///android_asset/public/", normalizedHtml, "text/html", "UTF-8", null);
+                webView.loadDataWithBaseURL("file:///android_asset/public/", finalHtml, "text/html", "UTF-8", null);
             } catch (Exception ex) {
+                destroyActiveWebView();
                 call.reject("创建打印视图失败：" + ex.getMessage());
             }
         });

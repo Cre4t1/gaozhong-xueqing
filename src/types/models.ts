@@ -52,6 +52,8 @@ export interface MistakeItem {
   stemLatex: string;
   rawImageDataUrl?: string;
   diagramImageDataUrl?: string;
+  hasRawImage?: boolean;
+  hasDiagramImage?: boolean;
   kpIds: string[];
   answerKey: string;
   answerSource: AnswerSource;

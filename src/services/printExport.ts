@@ -9,6 +9,7 @@ import {
   type QuestionType,
 } from '../types/models';
 import { escapeHtml, renderMixedLatex } from '../utils/latex';
+import { sanitizeImageDataUrl } from '../utils/sanitize';
 
 interface NativePrintPluginInterface {
   printHtml(options: { title: string; html: string }): Promise<{ started: boolean }>;
@@ -65,8 +66,9 @@ export function buildPrintableExamHtml(params: {
       const rows = group
         .map((m) => {
           const num = seq++;
-          const diag = m.diagramImageDataUrl
-            ? `<div class="diag"><img src="${m.diagramImageDataUrl}" alt="配图" /></div>`
+          const safeDiag = sanitizeImageDataUrl(m.diagramImageDataUrl);
+          const diag = safeDiag
+            ? `<div class="diag"><img src="${safeDiag}" alt="配图" /></div>`
             : '';
           const space =
             t === 'solve'
@@ -245,18 +247,23 @@ export async function exportExamPdf(params: {
 }
 
 export async function shareBackupFile(params: {
-  blob: Blob;
   filename: string;
-  base64: string;
+  blob?: Blob;
+  base64?: string;
 }): Promise<void> {
-  try {
-    await ShareFile.shareBase64File({
-      filename: params.filename,
-      mimeType: 'application/zip',
-      base64Data: params.base64,
-    });
-    return;
-  } catch {
+  if (params.base64) {
+    try {
+      await ShareFile.shareBase64File({
+        filename: params.filename,
+        mimeType: 'application/zip',
+        base64Data: params.base64,
+      });
+      return;
+    } catch (err) {
+      if (!params.blob) throw err;
+    }
+  }
+  if (params.blob) {
     // Web download fallback
     const url = URL.createObjectURL(params.blob);
     const a = document.createElement('a');
@@ -266,5 +273,7 @@ export async function shareBackupFile(params: {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
   }
+  throw new Error('备份文件生成失败');
 }

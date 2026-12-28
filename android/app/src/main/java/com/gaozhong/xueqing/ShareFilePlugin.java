@@ -14,6 +14,25 @@ import java.io.FileOutputStream;
 
 @CapacitorPlugin(name = "ShareFile")
 public class ShareFilePlugin extends Plugin {
+    private static final long MAX_BACKUP_AGE_MS = 60L * 60L * 1000L; // 1 hour
+
+    private void cleanupOldBackups(File dir, String keepFilename) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        long now = System.currentTimeMillis();
+        for (File f : files) {
+            if (!f.isFile()) continue;
+            if (keepFilename.equals(f.getName())) continue;
+            if (now - f.lastModified() > MAX_BACKUP_AGE_MS || f.getName().endsWith(".zip")) {
+                // Keep disk clean; older share intents should already have finished reading
+                if (now - f.lastModified() > 5L * 60L * 1000L || !f.getName().endsWith(".zip")) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        }
+    }
+
     @PluginMethod
     public void shareBase64File(PluginCall call) {
         String filename = call.getString("filename", "backup.zip");
@@ -24,17 +43,32 @@ public class ShareFilePlugin extends Plugin {
             call.reject("备份数据为空");
             return;
         }
+        if (!"application/zip".equals(mimeType)) {
+            mimeType = "application/zip";
+        }
 
         try {
             // Sanitize filename to prevent path traversal
             String safeName = new File(filename).getName();
+            if (!safeName.toLowerCase().endsWith(".zip")) {
+                safeName = safeName + ".zip";
+            }
             File dir = new File(getContext().getCacheDir(), "backups");
             if (!dir.exists() && !dir.mkdirs()) {
                 call.reject("无法创建临时备份目录");
                 return;
             }
+            cleanupOldBackups(dir, safeName);
+
             File outFile = new File(dir, safeName);
-            byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+            byte[] bytes;
+            try {
+                bytes = Base64.decode(base64Data, Base64.DEFAULT);
+            } catch (IllegalArgumentException decodeErr) {
+                call.reject("备份数据格式异常，无法解码");
+                return;
+            }
+
             try (FileOutputStream fos = new FileOutputStream(outFile)) {
                 fos.write(bytes);
                 fos.flush();

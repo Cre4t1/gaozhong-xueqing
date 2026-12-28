@@ -23,6 +23,7 @@ export interface BuildPaperResult {
   items: MistakeItem[];
   uniqueKpCount: number;
   recentSkippedCount: number;
+  fallbackToRecent: boolean;
   typeCounts: Record<QuestionType, number>;
 }
 
@@ -49,9 +50,14 @@ export function buildSmartPaper(options: BuildPaperOptions): BuildPaperResult {
   const recentSkippedCount = allPool.filter((m) => isPrintedRecently(m, now)).length;
 
   let pool = allPool;
+  let fallbackToRecent = false;
   if (skipRecentPrint) {
     const fresh = allPool.filter((m) => !isPrintedRecently(m, now));
-    if (fresh.length > 0) pool = fresh;
+    if (fresh.length > 0) {
+      pool = fresh;
+    } else if (allPool.length > 0) {
+      fallbackToRecent = true;
+    }
   }
 
   const scored = pool
@@ -119,7 +125,7 @@ export function buildSmartPaper(options: BuildPaperOptions): BuildPaperResult {
 
   const uniqueKpCount = new Set(picked.map((m) => m.kpIds[0] ?? m.id)).size;
 
-  return { items: picked, uniqueKpCount, recentSkippedCount, typeCounts };
+  return { items: picked, uniqueKpCount, recentSkippedCount, fallbackToRecent, typeCounts };
 }
 
 export function pickReplacementQuestion(params: {
