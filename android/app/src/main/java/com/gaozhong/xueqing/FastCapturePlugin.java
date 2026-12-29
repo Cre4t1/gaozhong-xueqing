@@ -2,7 +2,9 @@ package com.gaozhong.xueqing;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
@@ -43,8 +45,31 @@ import java.util.concurrent.Executors;
 public class FastCapturePlugin extends Plugin {
 
     private static final long OLD_CAPTURE_MAX_AGE_MS = 60L * 60L * 1000L;
+    private static final String PREFS_NAME = "fast_capture_state";
+    private static final String KEY_FALLBACK_PHOTO_PATH = "fallback_system_photo_path";
     private ExecutorService ioExecutor;
     private File fallbackSystemPhotoFile;
+
+    private SharedPreferences getStatePrefs() {
+        return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    private void persistFallbackPhotoPath(String path) {
+        if (path == null || path.trim().isEmpty()) {
+            getStatePrefs().edit().remove(KEY_FALLBACK_PHOTO_PATH).apply();
+        } else {
+            getStatePrefs().edit().putString(KEY_FALLBACK_PHOTO_PATH, path).apply();
+        }
+    }
+
+    private String consumePersistedFallbackPhotoPath() {
+        SharedPreferences prefs = getStatePrefs();
+        String path = prefs.getString(KEY_FALLBACK_PHOTO_PATH, null);
+        if (path != null) {
+            prefs.edit().remove(KEY_FALLBACK_PHOTO_PATH).apply();
+        }
+        return path;
+    }
 
     @Override
     public void load() {
@@ -140,6 +165,7 @@ public class FastCapturePlugin extends Plugin {
                 return;
             }
             fallbackSystemPhotoFile = new File(dir, "sys_cap_" + System.currentTimeMillis() + ".jpg");
+            persistFallbackPhotoPath(fallbackSystemPhotoFile.getAbsolutePath());
             Uri uri = FileProvider.getUriForFile(
                 getContext(),
                 getContext().getPackageName() + ".fileprovider",
@@ -150,6 +176,12 @@ public class FastCapturePlugin extends Plugin {
             intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(call, intent, "handleSystemCameraResult");
         } catch (Exception ex) {
+            if (fallbackSystemPhotoFile != null && fallbackSystemPhotoFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                fallbackSystemPhotoFile.delete();
+            }
+            fallbackSystemPhotoFile = null;
+            persistFallbackPhotoPath(null);
             call.reject("无法启动相机：" + ex.getMessage());
         }
     }
@@ -159,6 +191,10 @@ public class FastCapturePlugin extends Plugin {
         if (call == null) return;
         File file = fallbackSystemPhotoFile;
         fallbackSystemPhotoFile = null;
+        String persistedPath = consumePersistedFallbackPhotoPath();
+        if (file == null && persistedPath != null && !persistedPath.trim().isEmpty()) {
+            file = new File(persistedPath);
+        }
         if (result.getResultCode() != Activity.RESULT_OK || file == null || !file.exists()) {
             if (file != null && file.exists()) {
                 //noinspection ResultOfMethodCallIgnored

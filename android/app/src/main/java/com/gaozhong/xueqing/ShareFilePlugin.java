@@ -14,21 +14,18 @@ import java.io.FileOutputStream;
 
 @CapacitorPlugin(name = "ShareFile")
 public class ShareFilePlugin extends Plugin {
-    private static final long MAX_BACKUP_AGE_MS = 60L * 60L * 1000L; // 1 hour
+    private static final long MAX_BACKUP_AGE_MS = 5L * 60L * 1000L; // 5 minutes
 
     private void cleanupOldBackups(File dir, String keepFilename) {
         File[] files = dir.listFiles();
         if (files == null) return;
         long now = System.currentTimeMillis();
         for (File f : files) {
-            if (!f.isFile()) continue;
-            if (keepFilename.equals(f.getName())) continue;
-            if (now - f.lastModified() > MAX_BACKUP_AGE_MS || f.getName().endsWith(".zip")) {
-                // Keep disk clean; older share intents should already have finished reading
-                if (now - f.lastModified() > 5L * 60L * 1000L || !f.getName().endsWith(".zip")) {
-                    //noinspection ResultOfMethodCallIgnored
-                    f.delete();
-                }
+            if (!f.isFile() || keepFilename.equals(f.getName())) continue;
+            // Keep disk clean: delete non-zip temp files and zip files older than 5 minutes
+            if (!f.getName().endsWith(".zip") || now - f.lastModified() > MAX_BACKUP_AGE_MS) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
             }
         }
     }
