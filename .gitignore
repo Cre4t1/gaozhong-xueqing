@@ -24,3 +24,6 @@ android/app/src/main/assets/capacitor.config.json
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Local developer notes (never commit)
+LOCAL_ENV.md
