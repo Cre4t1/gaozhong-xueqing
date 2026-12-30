@@ -150,7 +150,9 @@ public class FastCapturePlugin extends Plugin {
             call.reject("未获取到拍照文件");
             return;
         }
-        processFileAsync(call, new File(path));
+        float[] cropRect = result.getData().getFloatArrayExtra(InstantCameraActivity.EXTRA_CROP_RECT);
+        float previewAspect = result.getData().getFloatExtra(InstantCameraActivity.EXTRA_PREVIEW_ASPECT, 0f);
+        processFileAsync(call, new File(path), cropRect, previewAspect);
     }
 
     private void launchSystemCameraFallback(PluginCall call) {
@@ -203,7 +205,7 @@ public class FastCapturePlugin extends Plugin {
             call.reject("USER_CANCELLED");
             return;
         }
-        processFileAsync(call, file);
+        processFileAsync(call, file, null, 0f);
     }
 
     @PluginMethod
@@ -247,9 +249,10 @@ public class FastCapturePlugin extends Plugin {
                         out.write(buf, 0, len);
                     }
                 }
-                String dataUrl = decodeResizeAndEncodeFile(tmp, maxSide, quality);
+                String dataUrl = decodeResizeAndEncodeFile(tmp, maxSide, quality, null, 0f);
                 JSObject ret = new JSObject();
                 ret.put("dataUrl", dataUrl);
+                ret.put("cropped", false);
                 call.resolve(ret);
             } catch (Exception ex) {
                 call.reject("图片处理失败：" + ex.getMessage());
@@ -262,14 +265,15 @@ public class FastCapturePlugin extends Plugin {
         });
     }
 
-    private void processFileAsync(PluginCall call, File file) {
+    private void processFileAsync(PluginCall call, File file, float[] cropRect, float previewAspect) {
         final int maxSide = clampInt(call.getInt("maxSide", 1600), 640, 2400);
         final int quality = clampInt(call.getInt("quality", 82), 50, 95);
         ensureExecutor().execute(() -> {
             try {
-                String dataUrl = decodeResizeAndEncodeFile(file, maxSide, quality);
+                String dataUrl = decodeResizeAndEncodeFile(file, maxSide, quality, cropRect, previewAspect);
                 JSObject ret = new JSObject();
                 ret.put("dataUrl", dataUrl);
+                ret.put("cropped", cropRect != null && cropRect.length == 4);
                 call.resolve(ret);
             } catch (Exception ex) {
                 call.reject("图片处理失败：" + ex.getMessage());
@@ -324,7 +328,13 @@ public class FastCapturePlugin extends Plugin {
         }
     }
 
-    private static String decodeResizeAndEncodeFile(File file, int maxSide, int quality) throws Exception {
+    private static String decodeResizeAndEncodeFile(
+        File file,
+        int maxSide,
+        int quality,
+        float[] cropRect,
+        float previewAspect
+    ) throws Exception {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
@@ -332,33 +342,81 @@ public class FastCapturePlugin extends Plugin {
             throw new IllegalStateException("无效图片文件");
         }
 
+        boolean hasCrop = cropRect != null && cropRect.length == 4;
+        // Keep higher pre-crop resolution so cropped single questions stay razor sharp
+        int effectiveMax = hasCrop ? Math.max(maxSide * 2, 2600) : maxSide;
         BitmapFactory.Options opts = new BitmapFactory.Options();
-        opts.inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxSide);
+        opts.inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, effectiveMax);
         opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
         Bitmap decoded = BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
         if (decoded == null) {
             throw new IllegalStateException("图片解码失败");
         }
 
+        // 1. Apply EXIF rotation first so crop coordinates always match upright preview
         int rotation = readRotationDegrees(file);
-        int w = decoded.getWidth();
-        int h = decoded.getHeight();
-        float scale = Math.min(1f, (float) maxSide / Math.max(w, h));
-
-        Bitmap finalBitmap = decoded;
-        if (rotation != 0 || scale < 0.999f) {
-            Matrix matrix = new Matrix();
-            if (scale < 0.999f) {
-                matrix.postScale(scale, scale);
-            }
-            if (rotation != 0) {
-                matrix.postRotate(rotation);
-            }
-            Bitmap transformed = Bitmap.createBitmap(decoded, 0, 0, w, h, matrix, true);
-            if (transformed != decoded) {
+        Bitmap upright = decoded;
+        if (rotation != 0) {
+            Matrix rotMatrix = new Matrix();
+            rotMatrix.postRotate(rotation);
+            Bitmap rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), rotMatrix, true);
+            if (rotated != decoded) {
                 decoded.recycle();
             }
-            finalBitmap = transformed;
+            upright = rotated;
+        }
+
+        // 2. Apply normalized crop rect using FILL_CENTER viewport mapping fallback
+        Bitmap working = upright;
+        if (hasCrop) {
+            int bw = upright.getWidth();
+            int bh = upright.getHeight();
+            float visX = 0f;
+            float visY = 0f;
+            float visW = bw;
+            float visH = bh;
+            if (previewAspect > 0.05f && bh > 0) {
+                float imgAspect = (float) bw / bh;
+                if (Math.abs(imgAspect - previewAspect) > 0.02f) {
+                    if (imgAspect > previewAspect) {
+                        visW = bh * previewAspect;
+                        visX = (bw - visW) / 2f;
+                    } else {
+                        visH = bw / previewAspect;
+                        visY = (bh - visH) / 2f;
+                    }
+                }
+            }
+            float cl = Math.max(0f, Math.min(0.98f, cropRect[0]));
+            float ct = Math.max(0f, Math.min(0.98f, cropRect[1]));
+            float cr = Math.max(cl + 0.02f, Math.min(1f, cropRect[2]));
+            float cb = Math.max(ct + 0.02f, Math.min(1f, cropRect[3]));
+
+            int sx = Math.max(0, Math.min(bw - 1, Math.round(visX + cl * visW)));
+            int sy = Math.max(0, Math.min(bh - 1, Math.round(visY + ct * visH)));
+            int sw = Math.max(10, Math.min(bw - sx, Math.round((cr - cl) * visW)));
+            int sh = Math.max(10, Math.min(bh - sy, Math.round((cb - ct) * visH)));
+
+            Bitmap cropped = Bitmap.createBitmap(upright, sx, sy, sw, sh);
+            if (cropped != upright) {
+                upright.recycle();
+            }
+            working = cropped;
+        }
+
+        // 3. Scale down to maxSide only if needed
+        int w = working.getWidth();
+        int h = working.getHeight();
+        float scale = Math.min(1f, (float) maxSide / Math.max(w, h));
+        Bitmap finalBitmap = working;
+        if (scale < 0.999f) {
+            Matrix scaleMatrix = new Matrix();
+            scaleMatrix.postScale(scale, scale);
+            Bitmap scaled = Bitmap.createBitmap(working, 0, 0, w, h, scaleMatrix, true);
+            if (scaled != working) {
+                working.recycle();
+            }
+            finalBitmap = scaled;
         }
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();

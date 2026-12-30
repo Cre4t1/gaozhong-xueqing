@@ -52,6 +52,7 @@ export interface CaptureQueueItem {
   autoSwitchedFrom?: string;
   batchItems?: BatchRecognizedItem[];
   markStrategy?: PageMarkStrategy;
+  singleOnly?: boolean;
   elapsedSec?: string;
   errorMsg?: string;
 }

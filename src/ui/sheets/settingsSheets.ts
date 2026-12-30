@@ -139,7 +139,7 @@ export function openSettingsSheet(): void {
     </div>
 
     <div class="pt-2 text-center text-[11px]" style="color:var(--p-muted)">
-      高中错题学情 v1.4.1 · 全九科(江苏) 离线学情版
+      高中错题学情 v1.4.2 · 全九科(江苏) 离线学情版
     </div>
   `;
 

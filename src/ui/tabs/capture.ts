@@ -45,20 +45,29 @@ import { openKpPickerSheet } from '../sheets/kpSheets';
 import { openSettingsSheet } from '../sheets/settingsSheets';
 
 interface FastCapturePluginInterface {
-  capturePhoto(options?: { maxSide?: number; quality?: number }): Promise<{ dataUrl: string }>;
-  pickPhoto(options?: { maxSide?: number; quality?: number }): Promise<{ dataUrl: string }>;
+  capturePhoto(options?: {
+    maxSide?: number;
+    quality?: number;
+  }): Promise<{ dataUrl: string; cropped?: boolean }>;
+  pickPhoto(options?: {
+    maxSide?: number;
+    quality?: number;
+  }): Promise<{ dataUrl: string; cropped?: boolean }>;
 }
 
 const FastCapture = registerPlugin<FastCapturePluginInterface>('FastCapture');
 
-async function pickImageFromDevice(source: 'camera' | 'gallery'): Promise<string | null> {
+async function pickImageFromDevice(
+  source: 'camera' | 'gallery'
+): Promise<{ dataUrl: string; cropped: boolean } | null> {
   if (Capacitor.isNativePlatform()) {
     try {
       const res =
         source === 'camera'
           ? await FastCapture.capturePhoto({ maxSide: 1600, quality: 82 })
           : await FastCapture.pickPhoto({ maxSide: 1600, quality: 82 });
-      return res.dataUrl || null;
+      if (!res.dataUrl) return null;
+      return { dataUrl: res.dataUrl, cropped: Boolean(res.cropped) };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? '');
       if (msg.toLowerCase().includes('cancel')) return null;
@@ -75,7 +84,8 @@ async function pickImageFromDevice(source: 'camera' | 'gallery'): Promise<string
         source: source === 'camera' ? CameraSource.Camera : CameraSource.Photos,
         correctOrientation: true,
       });
-      return photo.dataUrl || null;
+      if (!photo.dataUrl) return null;
+      return { dataUrl: photo.dataUrl, cropped: false };
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.toLowerCase().includes('cancel')) return null;
@@ -98,7 +108,8 @@ async function pickImageFromDevice(source: 'camera' | 'gallery'): Promise<string
       reader.onload = async () => {
         try {
           const dataUrl = String(reader.result);
-          resolve(await compressImageDataUrl(dataUrl, 1600, 0.85));
+          const compressed = await compressImageDataUrl(dataUrl, 1600, 0.85);
+          resolve({ dataUrl: compressed, cropped: false });
         } catch {
           resolve(null);
         }
@@ -262,7 +273,7 @@ async function processCaptureQueue(): Promise<void> {
       const t0 = performance.now();
       try {
         const res = await recognizePhotoQuestions(next.croppedImage, origSubj, next.grade, {
-          singleOnly: false,
+          singleOnly: Boolean(next.singleOnly),
           rawImage: next.rawImage,
         });
         next.status = 'ready';
@@ -1097,10 +1108,13 @@ export function renderCapture(container: HTMLElement): void {
       ansBadge.style.color = 'var(--p-ok)';
     });
     container.querySelector('#btnAddDiagram')?.addEventListener('click', async () => {
-      const src = c.rawImage ?? c.croppedImage ?? (await pickImageFromDevice('gallery'));
-      if (!src) return;
+      const picked =
+        c.rawImage ?? c.croppedImage
+          ? { dataUrl: (c.rawImage ?? c.croppedImage)!, cropped: false }
+          : await pickImageFromDevice('gallery');
+      if (!picked?.dataUrl) return;
       openCropModal({
-        imageDataUrl: src,
+        imageDataUrl: picked.dataUrl,
         title: '框选需要打印的配图区域',
         onConfirm: (cropped) => {
           openDiagramEditorModal({
@@ -1292,7 +1306,7 @@ export function renderCapture(container: HTMLElement): void {
         </div>
         <div class="text-xs font-semibold">对着孩子试卷上的错题拍照</div>
         <div class="text-[11px] leading-relaxed" style="color:var(--p-muted)">
-          按快门即拍即识，无需二次确认；有红蓝批改时优先挑出错题，有漏题可从原图补框。
+          相机内手指一划即框单题（不划直接拍整页），按快门即拍即识，无需二次确认。
         </div>
       </div>
 
@@ -1327,31 +1341,32 @@ export function renderCapture(container: HTMLElement): void {
   `;
 
   const handleImagePick = async (src: 'camera' | 'gallery') => {
-    const img = await pickImageFromDevice(src);
-    if (!img) return;
-    appState.capture.rawImage = img;
-    appState.capture.croppedImage = img;
+    const picked = await pickImageFromDevice(src);
+    if (!picked) return;
+    appState.capture.rawImage = picked.dataUrl;
+    appState.capture.croppedImage = picked.dataUrl;
     appState.capture.draftId = undefined;
     appState.capture.batchItems = undefined;
     appState.capture.batchMarkStrategy = undefined;
     appState.capture.editingBatchItemId = undefined;
-    void runRecognition(img, { singleOnly: false });
+    void runRecognition(picked.dataUrl, { singleOnly: picked.cropped });
   };
 
   const handleQueuePick = async (src: 'camera' | 'gallery' = 'camera') => {
-    const img = await pickImageFromDevice(src);
-    if (!img) return;
+    const picked = await pickImageFromDevice(src);
+    if (!picked) return;
     const curSubj = getCurrentSubject();
     appState.captureQueue.push({
       id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      rawImage: img,
-      croppedImage: img,
+      rawImage: picked.dataUrl,
+      croppedImage: picked.dataUrl,
       origSubjectId: curSubj.id,
       origSubjectName: curSubj.name,
       grade: appState.settings.currentGrade,
       status: 'queued',
+      singleOnly: picked.cropped,
     });
-    showToast('已加入后台队列，可继续拍下一张');
+    showToast(picked.cropped ? '已框选入队，可继续连拍下一题' : '已加入后台队列，可继续拍下一张');
     requestRender();
     void processCaptureQueue();
   };
